@@ -1,0 +1,42 @@
+:root {
+  --bms-navy: #10243e;
+  --bms-navy-soft: #1b3a5f;
+  --bms-accent: #2563eb;
+  --bms-bg: #f5f7fa;
+}
+body { background: var(--bms-bg); color: #1f2937; }
+.bms-nav { background: var(--bms-navy); }
+.bms-nav .nav-link { color: #cbd5e1; font-size: .93rem; }
+.bms-nav .nav-link.active,
+.bms-nav .nav-link:hover { color: #fff; }
+
+.login-wrap { min-height: 100vh; background: linear-gradient(140deg, var(--bms-navy), var(--bms-navy-soft)); }
+.login-card { width: 100%; max-width: 420px; border: none; border-radius: 14px; }
+.login-logo { font-size: 2.4rem; color: var(--bms-accent); }
+
+.page-title { font-size: 1.4rem; font-weight: 600; margin-bottom: .15rem; }
+.page-sub { color: #6b7280; font-size: .875rem; }
+
+.stat-card { border: none; border-radius: 12px; background: #fff;
+             box-shadow: 0 1px 2px rgba(16,36,62,.06), 0 1px 8px rgba(16,36,62,.04); }
+.stat-label { font-size: .74rem; text-transform: uppercase; letter-spacing: .06em; color: #6b7280; }
+.stat-value { font-size: 1.5rem; font-weight: 650; color: var(--bms-navy); }
+.stat-sub  { font-size: .78rem; color: #6b7280; }
+.stat-icon { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center;
+             background: #eef2ff; color: var(--bms-accent); font-size: 1.1rem; }
+
+.card { border: none; border-radius: 12px;
+        box-shadow: 0 1px 2px rgba(16,36,62,.06), 0 1px 8px rgba(16,36,62,.04); }
+.card-header { background: #fff; border-bottom: 1px solid #eef1f5; font-weight: 600;
+               font-size: .95rem; border-radius: 12px 12px 0 0 !important; }
+
+.table { font-size: .875rem; }
+.table > thead th { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em;
+                    color: #6b7280; font-weight: 600; border-bottom-width: 1px; }
+.table > tbody td { vertical-align: middle; }
+.table-hover > tbody > tr:hover > * { background: #f8fafc; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .82rem; }
+.credit { color: #047857; font-weight: 600; }
+.debit  { color: #b91c1c; font-weight: 600; }
+.empty  { padding: 2.5rem 1rem; text-align: center; color: #9ca3af; font-size: .9rem; }
+.chart-box { position: relative; height: 300px; }

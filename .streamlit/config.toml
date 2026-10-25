@@ -1,0 +1,16 @@
+# Pinned so the validated chart palette is read against the surface it was
+# checked against. Remove [theme] if you would rather follow the OS setting --
+# the chart colours were validated for a light surface.
+[theme]
+base = "light"
+primaryColor = "#6366f1"
+backgroundColor = "#f6f7fb"
+secondaryBackgroundColor = "#eef0fb"
+textColor = "#1f2937"
+
+[server]
+headless = true
+port = 8501
+
+[browser]
+gatherUsageStats = false

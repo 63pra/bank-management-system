@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — BMS Bank{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <div class="page-title">Dashboard</div>
+  <div class="page-sub">Bank-wide position and recent activity</div>
+</div>
+
+<div class="row g-3 mb-4" id="stats"></div>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card h-100">
+      <div class="card-header">Deposits vs withdrawals, last 12 months</div>
+      <div class="card-body"><div class="chart-box"><canvas id="trendChart"></canvas></div></div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card h-100">
+      <div class="card-header">Accounts by product</div>
+      <div class="card-body"><div class="chart-box"><canvas id="typeChart"></canvas></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="card mt-3">
+  <div class="card-header">Recent transactions</div>
+  <div class="table-responsive">
+    <table class="table table-hover mb-0">
+      <thead><tr><th>Reference</th><th>Account</th><th>Customer</th><th>Type</th>
+                 <th class="text-end">Amount</th><th class="text-end">Balance after</th><th>When</th></tr></thead>
+      <tbody id="recent"><tr><td colspan="7" class="empty">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const tile = (label, value, sub, icon) => `
+  <div class="col-6 col-lg-3">
+    <div class="card stat-card h-100"><div class="card-body d-flex justify-content-between align-items-start">
+      <div><div class="stat-label">${label}</div>
+           <div class="stat-value">${value}</div>
+           <div class="stat-sub">${sub}</div></div>
+      <div class="stat-icon"><i class="bi ${icon}"></i></div>
+    </div></div>
+  </div>`;
+
+(async () => {
+  const [s, trend, types, recent] = await Promise.all([
+    api.get('/api/reports/dashboard'),
+    api.get('/api/reports/monthly-trend?months=12'),
+    api.get('/api/reports/account-types'),
+    api.get('/api/transactions/recent?limit=10'),
+  ]);
+  const k = s.data;
+
+  document.getElementById('stats').innerHTML = [
+    tile('Customers', Number(k.total_customers).toLocaleString('en-IN'),
+         `${k.active_customers} active`, 'bi-people'),
+    tile('Active accounts', Number(k.active_accounts).toLocaleString('en-IN'),
+         `${k.total_accounts} total · ${k.branches} branches`, 'bi-wallet2'),
+    tile('Total deposits', compact(k.total_deposits),
+         `${Number(k.deposit_count).toLocaleString('en-IN')} transactions`, 'bi-arrow-down-circle'),
+    tile('Total withdrawals', compact(k.total_withdrawals),
+         `${Number(k.withdrawal_count).toLocaleString('en-IN')} transactions`, 'bi-arrow-up-circle'),
+  ].join('');
+
+  new Chart(document.getElementById('trendChart'), {
+    type: 'bar',
+    data: { labels: trend.data.map(r => r.month),
+      datasets: [
+        { label: 'Deposits', data: trend.data.map(r => Number(r.deposits)),
+          backgroundColor: '#2563eb', borderRadius: 3 },
+        { label: 'Withdrawals', data: trend.data.map(r => Number(r.withdrawals)),
+          backgroundColor: '#f59e0b', borderRadius: 3 },
+      ] },
+    options: { maintainAspectRatio: false,
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } } },
+      scales: { y: { ticks: { callback: v => compact(v) }, grid: { color: '#eef1f5' } },
+                x: { grid: { display: false } } } },
+  });
+
+  new Chart(document.getElementById('typeChart'), {
+    type: 'doughnut',
+    data: { labels: types.data.map(r => r.type_name),
+      datasets: [{ data: types.data.map(r => Number(r.account_count)),
+                   backgroundColor: ['#2563eb', '#f59e0b', '#10b981'] }] },
+    options: { maintainAspectRatio: false, cutout: '62%',
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12 } } } },
+  });
+
+  document.getElementById('recent').innerHTML = recent.data.length ? recent.data.map(t => `
+    <tr>
+      <td class="mono">${esc(t.reference_no)}</td>
+      <td class="mono">${esc(t.account_number)}</td>
+      <td>${esc(t.customer_name)}</td>
+      <td>${badge(t.txn_type)}</td>
+      <td class="text-end ${t.direction === 'CREDIT' ? 'credit' : 'debit'}">
+        ${t.direction === 'CREDIT' ? '+' : '−'}${money(t.amount)}</td>
+      <td class="text-end">${money(t.balance_after)}</td>
+      <td class="text-secondary small">${dt(t.txn_date)}</td>
+    </tr>`).join('') : '<tr><td colspan="7" class="empty">No transactions yet</td></tr>';
+})();
+</script>
+{% endblock %}

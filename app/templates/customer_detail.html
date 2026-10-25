@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Customer — BMS Bank{% endblock %}
+{% block content %}
+<a href="/customers" class="text-decoration-none small"><i class="bi bi-arrow-left me-1"></i>All customers</a>
+<div id="header" class="my-3"></div>
+<div class="row g-3">
+  <div class="col-lg-4"><div class="card h-100">
+    <div class="card-header">Profile</div>
+    <div class="card-body"><dl class="row mb-0 small" id="profile"></dl></div></div></div>
+  <div class="col-lg-8"><div class="card h-100">
+    <div class="card-header d-flex justify-content-between align-items-center">
+      <span>Accounts</span>
+      <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#acctModal">
+        <i class="bi bi-plus-lg me-1"></i>Open account</button></div>
+    <div class="table-responsive"><table class="table table-hover mb-0">
+      <thead><tr><th>Number</th><th>Type</th><th>Branch</th><th>Status</th>
+                 <th class="text-end">Balance</th><th></th></tr></thead>
+      <tbody id="accounts"></tbody></table></div></div></div>
+</div>
+
+<div class="modal fade" id="acctModal"><div class="modal-dialog"><div class="modal-content">
+  <form id="acctForm">
+    <div class="modal-header"><h5 class="modal-title">Open an account</h5>
+      <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <div class="mb-3"><label class="form-label small">Product</label>
+        <select class="form-select" name="account_type" id="typeSel"></select></div>
+      <div class="mb-3"><label class="form-label small">Branch</label>
+        <select class="form-select" name="branch_id" id="branchSel"></select></div>
+      <div class="mb-3"><label class="form-label small">Opening deposit</label>
+        <input class="form-control" name="initial_deposit" type="number" step="0.01" value="5000"></div>
+      <div class="alert alert-danger py-2 small d-none" id="acctError"></div>
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+      <button class="btn btn-primary">Open account</button></div>
+  </form>
+</div></div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const CID = {{ customer_id }};
+
+async function load() {
+  const [c, s] = await Promise.all([
+    api.get(`/api/customers/${CID}`), api.get(`/api/customers/${CID}/summary`)]);
+  const k = c.data;
+
+  document.getElementById('header').innerHTML = `
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+      <div><div class="page-title">${esc(k.full_name)}</div>
+           <div class="page-sub mono">${esc(k.customer_code)}</div></div>
+      <div class="d-flex gap-2 align-items-center">
+        ${badge(k.kyc_status)} ${badge(k.status)}
+        ${k.kyc_status !== 'VERIFIED'
+          ? `<button class="btn btn-sm btn-success" onclick="verify()">Verify KYC</button>` : ''}
+      </div></div>`;
+
+  document.getElementById('profile').innerHTML = [
+    ['Email', esc(k.email)], ['Phone', esc(k.phone)],
+    ['Date of birth', `${d(k.date_of_birth)} (age ${k.age})`],
+    ['Gender', esc(k.gender || '—')],
+    ['Address', `${esc(k.address_line1)}${k.address_line2 ? ', ' + esc(k.address_line2) : ''}`],
+    ['City', `${esc(k.city)}, ${esc(k.state)} ${esc(k.pincode)}`],
+    ['Customer since', d(k.created_at)],
+    ['Total holdings', money(k.total_balance)],
+  ].map(([a, b]) => `<dt class="col-5 text-secondary fw-normal">${a}</dt>
+                     <dd class="col-7">${b}</dd>`).join('');
+
+  document.getElementById('accounts').innerHTML = s.data.accounts.length
+    ? s.data.accounts.map(a => `
+      <tr><td class="mono">${esc(a.account_number)}</td>
+          <td>${esc(a.account_type_name)}</td>
+          <td class="small">${esc(a.branch_name)}</td>
+          <td>${badge(a.account_status)}</td>
+          <td class="text-end fw-medium">${money(a.current_balance)}</td>
+          <td class="text-end"><a class="btn btn-sm btn-outline-secondary"
+                href="/accounts/${a.account_id}">Open</a></td></tr>`).join('')
+    : '<tr><td colspan="6" class="empty">No accounts yet</td></tr>';
+}
+
+async function verify() {
+  try {
+    await api.patch(`/api/customers/${CID}/kyc`, { kyc_status: 'VERIFIED' });
+    toast('KYC verified'); load();
+  } catch (ex) { toast(ex.message, 'danger'); }
+}
+
+(async () => {
+  const [types, branches] = await Promise.all([
+    api.get('/api/account-types'), api.get('/api/branches')]);
+  document.getElementById('typeSel').innerHTML = types.data.map(t =>
+    `<option value="${t.type_code}">${esc(t.type_name)} — min ${money(t.min_balance)}</option>`).join('');
+  document.getElementById('branchSel').innerHTML = branches.data.map(b =>
+    `<option value="${b.branch_id}">${esc(b.branch_name)}</option>`).join('');
+  load();
+})();
+
+document.getElementById('acctForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = document.getElementById('acctError'); err.classList.add('d-none');
+  const p = Object.fromEntries(new FormData(e.target).entries());
+  p.customer_id = CID;
+  try {
+    const r = await api.post('/api/accounts', p);
+    bootstrap.Modal.getInstance(document.getElementById('acctModal')).hide();
+    toast(`Opened ${r.data.account_number}`); load();
+  } catch (ex) { err.textContent = ex.message; err.classList.remove('d-none'); }
+});
+</script>
+{% endblock %}

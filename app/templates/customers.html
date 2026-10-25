@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}Customers — BMS Bank{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start mb-4 flex-wrap gap-2">
+  <div><div class="page-title">Customers</div>
+       <div class="page-sub" id="count">—</div></div>
+  <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addModal">
+    <i class="bi bi-plus-lg me-1"></i>Add customer</button>
+</div>
+
+<div class="card mb-3"><div class="card-body">
+  <div class="row g-2">
+    <div class="col-md-5"><input class="form-control" id="search"
+        placeholder="Search name, code, email or phone (prefix match)"></div>
+    <div class="col-md-3"><select class="form-select" id="status">
+        <option value="">All statuses</option><option>ACTIVE</option>
+        <option>INACTIVE</option><option>CLOSED</option></select></div>
+    <div class="col-md-3"><select class="form-select" id="kyc">
+        <option value="">All KYC states</option><option>VERIFIED</option>
+        <option>PENDING</option><option>REJECTED</option></select></div>
+    <div class="col-md-1 d-grid"><button class="btn btn-outline-secondary" onclick="load(1)">
+        <i class="bi bi-search"></i></button></div>
+  </div>
+</div></div>
+
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover mb-0">
+      <thead><tr><th>Code</th><th>Name</th><th>Contact</th><th>City</th><th>KYC</th>
+                 <th>Status</th><th class="text-end">Accounts</th>
+                 <th class="text-end">Holdings</th><th></th></tr></thead>
+      <tbody id="rows"><tr><td colspan="9" class="empty">Loading…</td></tr></tbody>
+    </table>
+  </div>
+  <div class="card-body d-flex justify-content-between align-items-center">
+    <span class="text-secondary small" id="pageinfo"></span>
+    <div class="btn-group btn-group-sm">
+      <button class="btn btn-outline-secondary" id="prev">Previous</button>
+      <button class="btn btn-outline-secondary" id="next">Next</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="addModal"><div class="modal-dialog modal-lg"><div class="modal-content">
+  <form id="addForm">
+    <div class="modal-header"><h5 class="modal-title">New customer</h5>
+      <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body"><div class="row g-3">
+      <div class="col-md-6"><label class="form-label small">First name *</label>
+        <input class="form-control" name="first_name" required></div>
+      <div class="col-md-6"><label class="form-label small">Last name *</label>
+        <input class="form-control" name="last_name" required></div>
+      <div class="col-md-4"><label class="form-label small">Date of birth *</label>
+        <input type="date" class="form-control" name="date_of_birth" required></div>
+      <div class="col-md-4"><label class="form-label small">Gender</label>
+        <select class="form-select" name="gender"><option value="">—</option>
+          <option>MALE</option><option>FEMALE</option><option>OTHER</option></select></div>
+      <div class="col-md-4"><label class="form-label small">Phone *</label>
+        <input class="form-control" name="phone" placeholder="10 digits" required></div>
+      <div class="col-12"><label class="form-label small">Email *</label>
+        <input type="email" class="form-control" name="email" required></div>
+      <div class="col-12"><label class="form-label small">Address line 1 *</label>
+        <input class="form-control" name="address_line1" required></div>
+      <div class="col-12"><label class="form-label small">Address line 2</label>
+        <input class="form-control" name="address_line2"></div>
+      <div class="col-md-4"><label class="form-label small">City *</label>
+        <input class="form-control" name="city" required></div>
+      <div class="col-md-4"><label class="form-label small">State *</label>
+        <input class="form-control" name="state" required></div>
+      <div class="col-md-4"><label class="form-label small">Pincode *</label>
+        <input class="form-control" name="pincode" required></div>
+    </div>
+    <div class="alert alert-danger py-2 small mt-3 d-none" id="addError"></div>
+    <p class="text-secondary small mb-0 mt-3">New customers start with KYC
+       <strong>PENDING</strong>. A manager must verify KYC before an account can be opened.</p>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+      <button class="btn btn-primary">Create customer</button></div>
+  </form>
+</div></div></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let page = 1, pages = 1;
+
+async function load(p = 1) {
+  page = p;
+  const q = new URLSearchParams({ page, limit: 25 });
+  ['search', 'status'].forEach(id => {
+    const v = document.getElementById(id).value; if (v) q.set(id, v); });
+  const kyc = document.getElementById('kyc').value;
+  if (kyc) q.set('kyc_status', kyc);
+
+  const r = await api.get('/api/customers?' + q);
+  pages = r.meta.pages;
+  document.getElementById('count').textContent =
+    `${r.meta.total.toLocaleString('en-IN')} customers`;
+  document.getElementById('pageinfo').textContent = `Page ${r.meta.page} of ${pages || 1}`;
+  document.getElementById('prev').disabled = page <= 1;
+  document.getElementById('next').disabled = page >= pages;
+
+  document.getElementById('rows').innerHTML = r.data.length ? r.data.map(c => `
+    <tr>
+      <td class="mono">${esc(c.customer_code)}</td>
+      <td><a href="/customers/${c.customer_id}" class="text-decoration-none fw-medium">${esc(c.full_name)}</a>
+          <div class="text-secondary small">age ${c.age}</div></td>
+      <td class="small">${esc(c.email)}<div class="text-secondary">${esc(c.phone)}</div></td>
+      <td class="small">${esc(c.city)}</td>
+      <td>${badge(c.kyc_status)}</td>
+      <td>${badge(c.status)}</td>
+      <td class="text-end">${c.account_count}</td>
+      <td class="text-end">${money(c.total_balance)}</td>
+      <td class="text-end"><a class="btn btn-sm btn-outline-secondary"
+            href="/customers/${c.customer_id}">View</a></td>
+    </tr>`).join('') : '<tr><td colspan="9" class="empty">No customers matched</td></tr>';
+}
+
+document.getElementById('prev').onclick = () => load(page - 1);
+document.getElementById('next').onclick = () => load(page + 1);
+document.getElementById('search').addEventListener('keyup', e => { if (e.key === 'Enter') load(1); });
+['status', 'kyc'].forEach(id => document.getElementById(id).onchange = () => load(1));
+
+document.getElementById('addForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = document.getElementById('addError');
+  err.classList.add('d-none');
+  const payload = Object.fromEntries(new FormData(e.target).entries());
+  Object.keys(payload).forEach(k => { if (payload[k] === '') delete payload[k]; });
+  try {
+    const r = await api.post('/api/customers', payload);
+    bootstrap.Modal.getInstance(document.getElementById('addModal')).hide();
+    e.target.reset();
+    toast(`Created ${r.data.customer_code}`);
+    load(1);
+  } catch (ex) { err.textContent = ex.message; err.classList.remove('d-none'); }
+});
+
+load(1);
+</script>
+{% endblock %}
