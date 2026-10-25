@@ -177,7 +177,7 @@ mysql --version
 **2. The project**
 
 ```bat
-git clone https://github.com/<your-username>/bank-management-system.git
+git clone https://github.com/63pra/bank-management-system.git
 cd bank-management-system
 
 py -3.11 -m venv venv
@@ -250,6 +250,23 @@ through `auth_service.create_employee` get a random salt.)*
 
 **macOS / Linux** — identical, with `python3 -m venv venv && source venv/bin/activate`
 and `cp` instead of `copy`.
+
+**Streamlit front end** — instead of `python run.py`, run
+`streamlit run streamlit_app.py` and open <http://localhost:8501>. The sign-in
+page has one-click buttons for the three demo accounts.
+
+### Troubleshooting on Windows
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `pip` / `python` is not recognized | Python was installed without "Add to PATH", or only the `py` launcher is available | Use `py -3.10 -m venv venv`, then `.\venv\Scripts\Activate.ps1`; inside the venv `python` and `pip` work |
+| `Activate.ps1 cannot be loaded because running scripts is disabled` | PowerShell execution policy | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, once |
+| `py -3.12` says *No suitable Python runtime found* | That version is not installed (`py -0` lists what is) | Use any installed 3.10+ version, or install the one you want from python.org |
+| `setup_db.py` fails with `FileNotFoundError: [WinError 2]` | The `mysql` client is not on `PATH` | `$env:Path += ";C:\Program Files\MySQL\MySQL Server 8.0\bin"` (current window), or add it permanently in *Environment Variables* |
+| `UnicodeEncodeError: 'charmap' codec can't encode character` | Older versions of `setup_db.py` piped SQL in the Windows code page | Fixed: the script now sends SQL to `mysql` as UTF-8 |
+| `Access denied for user` | Wrong `DB_USER` / `DB_PASSWORD` in `.env`, or `bank_app` was never created | Check `.env`; build the schema as `root` first (see step 3) |
+| `Can't connect to MySQL server on '127.0.0.1'` | The MySQL service is stopped | `Win+R` → `services.msc` → start **MySQL80** |
+| Sign-in says *Email and password are required* | The grey text in the email box is only a placeholder | Type the email, or use a demo-account button |
 
 ---
 
@@ -417,6 +434,12 @@ place, the same load completes cleanly. A test that cannot fail proves nothing.
 ---
 
 ## Screenshots
+
+**Streamlit sign-in**
+
+![Streamlit sign-in](docs/screenshots/streamlit/00_login.png)
+
+**Flask front end**
 
 | | |
 |---|---|
