@@ -1,4 +1,4 @@
-# Run seed.py before running these tests: python seed.py && pytest
+# run "python seed.py" before "pytest"
 import sys
 from datetime import date
 
@@ -6,89 +6,92 @@ import pytest
 
 sys.path.insert(0, ".")
 import bank
-from bank import BankError
 
 admin = bank.login("admin@bmsbank.com", "Password@123")
 teller = bank.login("teller@bmsbank.com", "Password@123")
 
 
-def new_customer(phone):
-    cid = bank.add_customer({"first_name": "Test", "last_name": "User", "dob": date(1999, 5, 1),
+def new_customer(phone, kyc="VERIFIED", dob=date(1999, 5, 1)):
+    cid = bank.add_customer({"first_name": "Test", "last_name": "User", "dob": dob,
                              "email": f"test{phone}@mail.com", "phone": phone, "city": "Pune"}, admin)
-    bank.set_kyc(cid, "VERIFIED", admin)
+    bank.set_kyc(cid, kyc, admin)
     return cid
 
 
+def new_account(phone, acc_type, deposit):
+    return bank.open_account(new_customer(phone), 1, acc_type, deposit, admin)
+
+
+def money(txn_type, acc, amount):
+    return bank.cash_transaction(txn_type, acc, amount, "BRANCH", "", teller)[1]
+
+
 def test_wrong_password():
-    with pytest.raises(BankError):
+    with pytest.raises(bank.BankError):
         bank.login("admin@bmsbank.com", "wrong")
 
 
 def test_customer_under_18():
-    with pytest.raises(BankError):
-        bank.add_customer({"first_name": "A", "last_name": "B", "dob": date.today(),
-                           "email": "kid@mail.com", "phone": "9000000001", "city": "Pune"}, admin)
+    with pytest.raises(bank.BankError):
+        new_customer("9000000001", dob=date.today())
 
 
 def test_account_needs_kyc():
-    cid = bank.add_customer({"first_name": "No", "last_name": "Kyc", "dob": date(1990, 1, 1),
-                             "email": "nokyc@mail.com", "phone": "9000000002", "city": "Pune"}, admin)
-    with pytest.raises(BankError):
-        bank.open_account(cid, 1, "SAVINGS", 5000, admin)
+    with pytest.raises(bank.BankError):
+        bank.open_account(new_customer("9000000002", "PENDING"), 1, "SAVINGS", 5000, admin)
 
 
 def test_teller_cannot_change_kyc():
-    with pytest.raises(BankError):
+    with pytest.raises(bank.BankError):
         bank.set_kyc(1, "VERIFIED", teller)
 
 
-def test_deposit_withdraw_and_min_balance():
-    acc = bank.open_account(new_customer("9000000003"), 1, "SAVINGS", 5000, admin)
-    bank.deposit(acc, 1000, "BRANCH", "", teller)
-    ref, balance = bank.withdraw(acc, 2000, "ATM", "", teller)
-    assert balance == 4000
-    with pytest.raises(BankError):
-        bank.withdraw(acc, 3500, "ATM", "", teller)   # would go below 1000 minimum
+def test_minimum_balance():
+    acc = new_account("9000000003", "SAVINGS", 5000)
+    money("DEPOSIT", acc, 1000)
+    assert money("WITHDRAWAL", acc, 2000) == 4000
+    with pytest.raises(bank.BankError):
+        money("WITHDRAWAL", acc, 3500)  # would go below 1000
 
 
 def test_daily_limit():
-    acc = bank.open_account(new_customer("9000000004"), 1, "SAVINGS", 100000, admin)
-    bank.withdraw(acc, 40000, "BRANCH", "", teller)
-    with pytest.raises(BankError):
-        bank.withdraw(acc, 20000, "BRANCH", "", teller)  # 60000 > 50000 limit
+    acc = new_account("9000000004", "SAVINGS", 100000)
+    money("WITHDRAWAL", acc, 40000)
+    with pytest.raises(bank.BankError):
+        money("WITHDRAWAL", acc, 20000)  # 60000 is more than 50000 limit
 
 
 def test_transfer():
-    a = bank.open_account(new_customer("9000000005"), 1, "SAVINGS", 10000, admin)
-    b = bank.open_account(new_customer("9000000006"), 2, "CURRENT", 5000, admin)
+    a = new_account("9000000005", "SAVINGS", 10000)
+    b = new_account("9000000006", "CURRENT", 5000)
     bank.transfer(a, b, 3000, "rent", teller)
     assert bank.get_account(a)["balance"] == 7000
     assert bank.get_account(b)["balance"] == 8000
-    with pytest.raises(BankError):
+    with pytest.raises(bank.BankError):
         bank.transfer(a, a, 100, "", teller)
 
 
-def test_frozen_account_and_close():
-    acc = bank.open_account(new_customer("9000000007"), 1, "SALARY", 500, admin)
+def test_frozen_and_closed_account():
+    acc = new_account("9000000007", "SALARY", 500)
     bank.change_account_status(acc, "FROZEN", admin)
-    with pytest.raises(BankError):
-        bank.deposit(acc, 100, "BRANCH", "", teller)
+    with pytest.raises(bank.BankError):
+        money("DEPOSIT", acc, 100)
     bank.change_account_status(acc, "ACTIVE", admin)
-    with pytest.raises(BankError):
-        bank.close_account(acc, admin)                  # balance is not zero
-    bank.withdraw(acc, 500, "BRANCH", "", teller)
-    bank.close_account(acc, admin)
+    with pytest.raises(bank.BankError):
+        bank.change_account_status(acc, "CLOSED", admin)  # balance is not zero
+    money("WITHDRAWAL", acc, 500)
+    bank.change_account_status(acc, "CLOSED", admin)
     assert bank.get_account(acc)["status"] == "CLOSED"
 
 
-def test_delete_customer_with_account():
+def test_cannot_delete_customer_with_account():
     cid = new_customer("9000000008")
     bank.open_account(cid, 1, "SALARY", 0, admin)
-    with pytest.raises(BankError):
+    with pytest.raises(bank.BankError):
         bank.delete_customer(cid, admin)
 
 
-def test_reports_run():
+def test_reports():
     for name in bank.REPORTS:
         bank.run_report(name)
-    assert bank.dashboard_numbers()["customers"] > 0
+    assert bank.dashboard_numbers()["customers"] >= 300

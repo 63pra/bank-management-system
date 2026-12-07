@@ -24,7 +24,7 @@ The UI is made with Streamlit.
 - Minimum balance and daily withdrawal limit for each account type
 - Transaction history with filters (account, type, date, reference no)
 - Dashboard with total balance, today's transactions, charts
-- 10 reports (monthly trend, top customers, branch wise balance, most active accounts etc.)
+- 10 reports (monthly trend, top customers, branch wise balance, most active accounts, audit log etc.)
 - Audit log of every action done by staff
 
 | Account type | Min balance | Daily withdrawal limit |
@@ -38,7 +38,8 @@ The UI is made with Streamlit.
 Deposit, withdraw and transfer run inside a MySQL transaction. The account row is locked
 with `SELECT ... FOR UPDATE`, so if two withdrawals happen at the same time the balance
 can't go wrong. If anything fails, the transaction is rolled back. For transfers both
-accounts are locked in the same order to avoid a deadlock.
+accounts are locked in the same order (sorted by account number) to avoid a deadlock.
+Deposit, withdraw and transfer all use the same `run_transaction()` function.
 
 ## Files
 
@@ -64,7 +65,7 @@ pip install -r requirements.txt
 ```
 
 3. Copy `.env.example` to `.env` and put your MySQL username and password.
-4. Create tables and add sample data:
+4. Create the database, tables and sample data (this deletes old data):
 
 ```
 python seed.py
