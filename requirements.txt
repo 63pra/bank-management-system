@@ -1,6 +1,6 @@
-Flask==3.0.3
-mysql-connector-python==9.1.0
-python-dotenv==1.0.1
-bcrypt==4.2.1
-Faker==33.1.0
-pytest==8.3.4
+streamlit
+pandas
+mysql-connector-python
+python-dotenv
+Faker
+pytest

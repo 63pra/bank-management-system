@@ -1,100 +1,94 @@
 # Bank Management System
 
-A bank management project I built to practice MySQL and Flask. Bank staff can log in,
-add customers, open accounts and do deposits, withdrawals and transfers. There is
-also a dashboard and a reports page with some charts.
+A bank management project made with Python and MySQL. Bank staff can log in, add customers,
+open accounts and do deposits, withdrawals and transfers. It also has a dashboard and reports.
+The UI is made with Streamlit.
 
-I tried to put most of the rules inside MySQL itself (constraints, stored procedures
-and triggers) so that the balance can't go wrong even if someone runs SQL directly.
-
-![Dashboard](docs/screenshots/02_dashboard.png)
+![Dashboard](docs/screenshots/dashboard.png)
 
 ## Tech used
 
-- Python, Flask
-- MySQL 8 (no ORM, plain SQL queries)
-- HTML, Bootstrap, JavaScript, Chart.js
-- bcrypt for passwords, Faker for dummy data
-- pytest for tests
+- Python
+- MySQL (mysql-connector-python)
+- Streamlit and Pandas for the UI
+- Faker for sample data
+- pytest for testing
 
 ## Features
 
-- Login for staff with 3 roles: Teller, Manager, Admin
-- Add / edit / search customers, KYC status
-- Open and close accounts (Savings, Current, Salary)
-- Deposit, withdraw and transfer money (done with stored procedures and transactions)
-- Minimum balance and daily withdrawal limit checks
-- Transaction history with filters
-- Dashboard and reports (monthly trend, top customers, branch wise data etc.)
+- Staff login with 3 roles: Teller, Manager, Admin
+- Add, update and search customers, KYC status (only Manager/Admin can change KYC)
+- Open accounts (Savings, Current, Salary) - only for KYC verified customers
+- Freeze / activate / close accounts
+- Deposit, withdraw and transfer money
+- Minimum balance and daily withdrawal limit for each account type
+- Transaction history with filters (account, type, date, reference no)
+- Dashboard with total balance, today's transactions, charts
+- 10 reports (monthly trend, top customers, branch wise balance, most active accounts etc.)
+- Audit log of every action done by staff
 
-## Database
+| Account type | Min balance | Daily withdrawal limit |
+|---|---|---|
+| Savings | 1,000 | 50,000 |
+| Current | 5,000 | 2,00,000 |
+| Salary | 0 | 1,00,000 |
 
-Main tables: `branches`, `account_types`, `customers`, `employees`, `accounts`,
-`transactions`, `transfers`, `beneficiaries`, `audit_logs`.
+## How money is kept safe
 
-SQL files are in the `database/` folder:
+Deposit, withdraw and transfer run inside a MySQL transaction. The account row is locked
+with `SELECT ... FOR UPDATE`, so if two withdrawals happen at the same time the balance
+can't go wrong. If anything fails, the transaction is rolled back. For transfers both
+accounts are locked in the same order to avoid a deadlock.
 
-- `01_schema.sql` - tables and constraints
-- `02_indexes.sql` - indexes
-- `03_views.sql` - views used in reports
-- `04_procedures.sql` - deposit, withdraw, transfer procedures
-- `05_triggers.sql` - triggers for audit log
-- `analytical_queries.sql` - some analysis queries I wrote
+## Files
+
+```
+app.py      - Streamlit UI (all pages)
+bank.py     - all the bank logic (customers, accounts, transactions, reports)
+db.py       - MySQL connection and table creation
+seed.py     - adds sample data
+tests/      - pytest tests
+```
+
+## Tables
+
+`branches`, `account_types`, `employees`, `customers`, `accounts`, `transactions`, `audit_log`
 
 ## How to run
 
-1. Install Python 3.10+ and MySQL 8, and make sure `mysql` works in the terminal.
-2. Clone the repo and install packages:
+1. Install Python and MySQL.
+2. Install the packages:
 
 ```
-git clone https://github.com/63pra/bank-management-system.git
-cd bank-management-system
-python -m venv venv
-venv\Scripts\activate        (on Linux/Mac: source venv/bin/activate)
 pip install -r requirements.txt
 ```
 
 3. Copy `.env.example` to `.env` and put your MySQL username and password.
-4. Create the database with sample data:
+4. Create tables and add sample data:
 
 ```
-python scripts/generate_seed.py
-python scripts/setup_db.py --with-seed
+python seed.py
 ```
 
-5. Start the app:
+5. Run the app:
 
 ```
-python run.py
+streamlit run app.py
 ```
 
-Open http://127.0.0.1:5000 and login with `admin@bmsbank.example.com` / `Password@123`
-(this is only the demo user from the seed data).
+Login with `admin@bmsbank.com` / `Password@123`
+(also `manager@bmsbank.com` and `teller@bmsbank.com` with the same password).
 
 ## Run tests
 
 ```
-python scripts/setup_db.py --test
+python seed.py
 pytest
-```
-
-## Project structure
-
-```
-app/
-  routes/      api and page routes
-  services/    logic for customers, accounts, transactions, reports
-  database/    mysql connection
-  templates/   html pages
-database/      sql files
-scripts/       setup and seed data scripts
-static/        css, js
-tests/
 ```
 
 ## What I learned
 
-- How transactions and `SELECT ... FOR UPDATE` stop two transfers from messing up a balance
-- Writing stored procedures and triggers in MySQL
-- Using indexes and checking queries with `EXPLAIN`
-- Connecting Flask with MySQL without an ORM
+- Using transactions, commit and rollback in MySQL from Python
+- Row locking with `FOR UPDATE`
+- Writing JOIN and GROUP BY queries for reports
+- Making a UI with Streamlit
