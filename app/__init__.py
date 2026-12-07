@@ -1,10 +1,3 @@
-"""Application factory.
-
-A factory rather than a module-level `app = Flask(__name__)` so the test suite
-can build a second application pointed at bank_db_test without importing side
-effects or monkey-patching configuration.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -26,13 +19,6 @@ log = logging.getLogger(__name__)
 
 
 class BankJSONProvider(DefaultJSONProvider):
-    """Decimal -> string, not float.
-
-    json.dumps turns Decimal('1234.50') into 1234.5 as an IEEE double, and the
-    browser then does float arithmetic on money. Serialising as a string keeps
-    the exact value across the wire; the frontend formats it for display and
-    never computes with it.
-    """
 
     @staticmethod
     def default(obj):
@@ -62,9 +48,6 @@ def create_app(config_class=Config) -> Flask:
 
     @app.after_request
     def security_headers(response):
-        # Cheap, real hardening. nosniff stops a JSON response being
-        # reinterpreted as HTML; DENY on frames blocks clickjacking of the
-        # transfer form; Referrer-Policy keeps account ids out of referrers.
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "same-origin")
@@ -94,9 +77,6 @@ def _register_error_handlers(app: Flask) -> None:
 
     @app.errorhandler(Exception)
     def handle_unexpected(exc: Exception):
-        # The traceback goes to the log. The client gets nothing specific --
-        # database error text leaks table names, column names and query shapes,
-        # which is free reconnaissance for an attacker.
         log.exception("Unhandled error on %s", request.path)
         generic = DatabaseError("An unexpected error occurred.")
         return jsonify(generic.to_dict()), 500

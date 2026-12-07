@@ -1,5 +1,3 @@
-"""Customer and account lifecycle."""
-
 from decimal import Decimal
 
 import pytest
@@ -21,14 +19,11 @@ def _payload(**overrides):
     return data
 
 
-# =============================================================================
-#  Customer creation
-# =============================================================================
 def test_create_customer_assigns_a_code_and_pending_kyc(ctx, employee):
     c = customer_service.create(_payload(email="c1.test@example.com",
                                          phone="9812345671"), employee)
     assert c["customer_code"].startswith("CUST")
-    assert c["kyc_status"] == "PENDING"      # never verified on creation
+    assert c["kyc_status"] == "PENDING"
     assert c["status"] == "ACTIVE"
 
 
@@ -43,14 +38,10 @@ def test_create_customer_normalises_email_and_phone(ctx, employee):
     ("email", "not-an-email"),
     ("phone", "123"),
     ("pincode", "0560001"),
-    ("date_of_birth", "2015-01-01"),      # under 18
+    ("date_of_birth", "2015-01-01"),
     ("date_of_birth", "not-a-date"),
 ])
 def test_create_customer_rejects_bad_fields(ctx, employee, field, value):
-    # Build the payload with unique-but-valid identity fields FIRST, then apply
-    # the one bad field. Setting them the other way round in a single dict
-    # literal silently overwrote the bad value when field == "phone", so that
-    # case was asserting nothing.
     data = _payload(email=f"bad.{field}.{abs(hash(value)) % 9999}@example.com",
                     phone=f"98{abs(hash(value)) % 100000000:08d}")
     data[field] = value
@@ -76,7 +67,6 @@ def test_duplicate_email_is_a_business_error_not_a_crash(ctx, employee):
 
 
 def test_age_is_derived_not_stored(ctx, employee):
-    """customers has no `age` column -- it would go stale. The view computes it."""
     from app.database import db
     c = customer_service.create(_payload(email="age.test@example.com",
                                          phone="9812345676"), employee)
@@ -94,9 +84,6 @@ def test_get_unknown_customer_is_404(ctx):
         customer_service.get(99999999)
 
 
-# =============================================================================
-#  KYC and deletion
-# =============================================================================
 def test_setting_kyc_verified_stamps_the_timestamp(ctx, make_customer, employee):
     cust = make_customer(verified=False)
     updated = customer_service.set_kyc(cust, "VERIFIED", employee)
@@ -119,9 +106,6 @@ def test_delete_succeeds_for_a_customer_with_no_accounts(ctx, make_customer, emp
         customer_service.get(cust)
 
 
-# =============================================================================
-#  Account opening
-# =============================================================================
 def test_open_account_requires_verified_kyc(ctx, make_customer, branch_id, employee):
     cust = make_customer(verified=False)
     with pytest.raises(BusinessRuleError, match="(?i)kyc"):
@@ -141,8 +125,6 @@ def test_open_account_with_verified_kyc_succeeds(ctx, make_customer, branch_id, 
 
 
 def test_opening_deposit_appears_in_the_ledger(ctx, make_customer, branch_id, employee):
-    """The opening balance goes through sp_deposit, not straight into
-    accounts.balance -- otherwise the reconciliation view would break."""
     from app.services import transaction_service as txn
     cust = make_customer()
     acct = account_service.create({"customer_id": cust, "branch_id": branch_id,
@@ -178,9 +160,6 @@ def test_account_numbers_are_unique(ctx, make_customer, branch_id, employee):
     assert len(numbers) == 5
 
 
-# =============================================================================
-#  Account status and closure
-# =============================================================================
 def test_freeze_and_reactivate(ctx, make_customer, make_account, employee):
     acct = make_account(make_customer(), 5000)
     assert account_service.set_status(acct, "FROZEN", employee)["account_status"] == "FROZEN"

@@ -1,12 +1,3 @@
-"""Analytics that back the dashboard and the reports page.
-
-These are the same queries as database/analytical_queries.sql, parameterised.
-They are the reason this project is on a data-analyst CV rather than a
-web-developer one, so they use the tools an analyst is actually asked about:
-CTEs, window functions, conditional aggregation, and date bucketing that stays
-index-friendly.
-"""
-
 from __future__ import annotations
 
 from app.database import db
@@ -14,8 +5,6 @@ from app.utils import validators as v
 
 
 def dashboard() -> dict:
-    """Headline numbers. One query per tile would be five round trips; each of
-    these aggregates in a single pass instead."""
     totals = db.query_one("""
         SELECT
             (SELECT COUNT(*) FROM customers WHERE status = 'ACTIVE')        AS active_customers,
@@ -40,22 +29,6 @@ def dashboard() -> dict:
 
 
 def monthly_trend(months: int = 12) -> list[dict]:
-    """Deposits vs withdrawals per month, plus a 3-month moving average.
-
-    The window function is the point: AVG(...) OVER (ORDER BY ... ROWS BETWEEN
-    2 PRECEDING AND CURRENT ROW) smooths the series without a self-join, which
-    is the standard interview demonstration of why window functions exist.
-
-    Note the WHERE clause filters on a raw column range rather than
-    YEAR(txn_date)/MONTH(txn_date) -- keeping it sargable so idx_txn_date can
-    be used. The month bucket is built with CONCAT/LPAD rather than
-    DATE_FORMAT(x, '%Y-%m') on purpose: mysql-connector does its own %-style
-    parameter substitution over the SQL string, and a literal % inside the
-    statement collides with it. Escaping as '%%Y-%%m' does not help either --
-    this driver version passes the doubled %% through to MySQL, which then
-    reads it as a literal percent sign and returns the string "%Y-%m" for every
-    row. Avoiding % in the SQL entirely sidesteps the whole conflict.
-    """
     months = min(v.as_int(months, "months"), 36)
     return db.query("""
         WITH monthly AS (
@@ -80,12 +53,6 @@ def monthly_trend(months: int = 12) -> list[dict]:
 
 
 def top_customers(limit: int = 10) -> list[dict]:
-    """Top customers by total transaction value, ranked with RANK().
-
-    RANK() rather than ROW_NUMBER(): two customers with identical totals should
-    share a position. Knowing the difference between RANK, DENSE_RANK and
-    ROW_NUMBER is a standard analyst interview question.
-    """
     limit = min(v.as_int(limit, "limit"), 100)
     return db.query("""
         WITH customer_volume AS (
@@ -184,12 +151,6 @@ def top_balances(limit: int = 10) -> list[dict]:
 
 
 def dormant_customers() -> list[dict]:
-    """Customers who have never made a withdrawal.
-
-    NOT EXISTS rather than NOT IN: if the subquery can return NULL, NOT IN
-    silently returns no rows at all -- a classic and very hard-to-spot SQL bug.
-    NOT EXISTS is also the form the optimiser handles best here.
-    """
     return db.query("""
         SELECT c.customer_id, c.customer_code,
                CONCAT_WS(' ', c.first_name, c.last_name) AS customer_name,
@@ -208,9 +169,6 @@ def dormant_customers() -> list[dict]:
 
 
 def high_activity_accounts() -> list[dict]:
-    """Accounts transacting far above the norm -- the shape of a simple
-    anomaly-detection query. Flags anything more than two standard deviations
-    above the mean transaction count."""
     return db.query("""
         WITH activity AS (
             SELECT a.account_id, a.account_number,

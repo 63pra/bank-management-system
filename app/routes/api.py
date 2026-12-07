@@ -1,13 +1,3 @@
-"""All REST endpoints.
-
-Rules that hold everywhere in this file:
-  * no SQL, and no business rule -- those live in app/services/
-  * every handler either returns ok()/created() or raises an AppError; the
-    error handlers in app/__init__.py turn those into JSON with the right code
-  * every mutating endpoint carries @login_required, and the destructive ones
-    additionally carry @role_required
-"""
-
 from __future__ import annotations
 
 from flask import Blueprint, request, session
@@ -35,9 +25,6 @@ def page_args() -> tuple[int, int, int]:
     return limit, offset, (offset // limit) + 1
 
 
-# =============================================================================
-#  Auth
-# =============================================================================
 @api.post("/auth/login")
 def login():
     data = body()
@@ -67,9 +54,6 @@ def me():
     return ok(current_user())
 
 
-# =============================================================================
-#  Customers
-# =============================================================================
 @api.get("/customers")
 @login_required
 def list_customers():
@@ -136,9 +120,6 @@ def delete_customer(customer_id: int):
     return ok(customer_service.delete(customer_id, current_user()))
 
 
-# =============================================================================
-#  Accounts
-# =============================================================================
 @api.get("/accounts")
 @login_required
 def list_accounts():
@@ -201,9 +182,6 @@ def close_account(account_id: int):
     return ok(account_service.close(account_id, current_user()))
 
 
-# =============================================================================
-#  Transactions
-# =============================================================================
 @api.post("/transactions/deposit")
 @login_required
 def deposit():
@@ -245,9 +223,6 @@ def transaction_by_reference(reference_no: str):
     return ok(transaction_service.get_by_reference(reference_no))
 
 
-# =============================================================================
-#  Reference data
-# =============================================================================
 @api.get("/branches")
 @login_required
 def branches():
@@ -260,9 +235,6 @@ def account_types():
     return ok(account_service.account_types())
 
 
-# =============================================================================
-#  Reports
-# =============================================================================
 @api.get("/reports/dashboard")
 @login_required
 def dashboard():

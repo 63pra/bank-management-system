@@ -1,9 +1,3 @@
-"""Customer CRUD.
-
-`delete` is the interesting one -- see the note there about why a bank does not
-actually delete customers, and why the endpoint still attempts a real DELETE.
-"""
-
 from __future__ import annotations
 
 from app.database import db
@@ -45,8 +39,6 @@ def list_customers(*, search=None, status=None, kyc_status=None,
     where, params = [], []
 
     if search:
-        # Trailing wildcard only. A leading '%' would make idx_cust_name
-        # unusable and force a full scan of the table.
         term = f"{str(search).strip()}%"
         where.append("""(c.last_name LIKE %s OR c.first_name LIKE %s
                          OR c.customer_code LIKE %s OR c.email LIKE %s
@@ -80,8 +72,6 @@ def get(customer_id: int) -> dict:
 
 
 def get_summary(customer_id: int) -> dict:
-    """Uses sp_customer_account_summary, which returns two result sets:
-    the accounts, and a roll-up row."""
     customer_id = v.as_int(customer_id, "customer_id")
     _out, sets = db.call_proc("sp_customer_account_summary", (customer_id,))
     accounts = sets[0] if sets else []
@@ -104,9 +94,6 @@ def create(data: dict, employee=None) -> dict:
     address2 = (str(data.get("address_line2")).strip()[:150]
                 if data.get("address_line2") else None)
 
-    # Checked here so the client gets "that email is already registered"
-    # instead of a raw duplicate-key error. The UNIQUE constraint still stands
-    # behind it and wins any race between two concurrent signups.
     if db.query_one("SELECT 1 FROM customers WHERE email = %s", (email,)):
         raise BusinessRuleError("That email address is already registered.",
                                 field="email")
@@ -115,9 +102,6 @@ def create(data: dict, employee=None) -> dict:
                                 field="phone")
 
     with db.transaction() as cur:
-        # customer_code is derived from the auto-increment id, so it needs the
-        # id first. Both statements are in one unit of work: a customer row
-        # with a NULL-ish placeholder code can never be left behind.
         cur.execute(
             """INSERT INTO customers
                  (customer_code, first_name, last_name, date_of_birth, gender,
@@ -147,13 +131,13 @@ UPDATABLE = {
 
 
 def update(customer_id: int, data: dict, employee=None) -> dict:
-    get(customer_id)                       # 404 before anything else
+    get(customer_id)
 
     sets, params = [], []
     for field, clean in UPDATABLE.items():
         if field in data:
-            sets.append(f"{field} = %s")   # field name comes from UPDATABLE's keys,
-            params.append(clean(data[field]))   # never from the request body
+            sets.append(f"{field} = %s")
+            params.append(clean(data[field]))
 
     if not sets:
         raise ValidationError("No updatable fields were supplied.")
@@ -165,8 +149,6 @@ def update(customer_id: int, data: dict, employee=None) -> dict:
 
 
 def set_kyc(customer_id: int, kyc_status: str, employee=None) -> dict:
-    """MANAGER/ADMIN only -- enforced at the route. The trigger
-    trg_customers_after_update records who did it and when."""
     get(customer_id)
     kyc_status = v.as_choice(kyc_status, KYC_STATUSES, "kyc_status")
     db.execute_as(
@@ -188,17 +170,6 @@ def deactivate(customer_id: int, employee=None) -> dict:
 
 
 def delete(customer_id: int, employee=None) -> dict:
-    """Attempt a real DELETE.
-
-    A bank does not delete customers who hold accounts, and this does not
-    pretend otherwise -- but the check is NOT done in Python. The DELETE is
-    issued for real, and `accounts.customer_id` is ON DELETE RESTRICT, so MySQL
-    refuses it and db.py translates error 1451 into a 409. If the customer has
-    no accounts, the row genuinely goes.
-
-    Doing it this way means the referential-integrity guarantee is what
-    protects the data, not a Python `if` that a future refactor could delete.
-    """
     customer = get(customer_id)
     if customer["account_count"]:
         raise BusinessRuleError(

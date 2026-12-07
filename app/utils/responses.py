@@ -1,5 +1,3 @@
-"""One JSON shape for every response, so the frontend never has to guess."""
-
 from __future__ import annotations
 
 from flask import jsonify

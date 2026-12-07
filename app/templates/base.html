@@ -4,12 +4,6 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}BMS Bank{% endblock %}</title>
-  <!-- Bootstrap and Chart.js are vendored into static/vendor/ rather than
-       pulled from a CDN. Two reasons: the app then runs with no internet at
-       all (useful for a demo on a locked-down machine or in an interview), and
-       the exact asset versions are pinned in the repository instead of
-       depending on a third party staying up. Sizes are small enough that this
-       costs nothing. -->
   <link href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='vendor/bootstrap-icons.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">

@@ -1,39 +1,3 @@
--- =============================================================================
---  Bank Management System — Stored Procedures
---  Run AFTER 01_schema.sql and 03_views.sql.
---
---  WHY PROCEDURES AT ALL?
---  Every money operation is a *sequence* of writes that must not be observable
---  half-done: read-and-lock the balance, update it, append a ledger row. If
---  that sequence lives in Python, then anything that talks to the database
---  another way — a second service, a batch job, a DBA in Workbench — can do
---  half of it. Putting it in the database makes the correct sequence the ONLY
---  sequence, and it keeps the lock window to a single network round trip
---  instead of three.
---
---  TRANSACTION OWNERSHIP
---  Each money procedure owns its own transaction (START TRANSACTION … COMMIT)
---  and declares:
---
---      DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK; RESIGNAL; END;
---
---  EXIT means: on ANY sql error — a failed CHECK, an FK violation, a deadlock,
---  a data-too-long — abandon the procedure, undo every write it has made, and
---  re-raise the original error to the caller unchanged. That is what makes a
---  partial transfer impossible. Callers therefore run with autocommit ON and
---  simply CALL; they must NOT open a transaction first, because START
---  TRANSACTION inside one implicitly commits the outer one.
---
---  ERROR CONTRACT
---  Business-rule failures SIGNAL SQLSTATE '45000' with a distinct MYSQL_ERRNO
---  in the 5000 range, so the Flask layer maps them to clean HTTP codes instead
---  of parsing message strings:
---     5001 ACCOUNT_NOT_FOUND        5005 SAME_ACCOUNT
---     5002 ACCOUNT_NOT_ACTIVE       5006 DAILY_LIMIT_EXCEEDED
---     5003 INVALID_AMOUNT           5007 ACCOUNT_NOT_EMPTY
---     5004 INSUFFICIENT_FUNDS       5008 CUSTOMER_NOT_FOUND
--- =============================================================================
-
 USE bank_db;
 
 DROP PROCEDURE IF EXISTS sp_next_reference;
@@ -45,18 +9,6 @@ DROP PROCEDURE IF EXISTS sp_close_account;
 
 DELIMITER $$
 
--- =============================================================================
---  sp_next_reference — MySQL has no SEQUENCE object, so this emulates one.
---
---  UPDATE … SET current_value = LAST_INSERT_ID(current_value + 1) is the
---  documented MySQL idiom: the UPDATE takes an exclusive row lock held until
---  the caller's transaction ends, and the new value comes back through the
---  session's LAST_INSERT_ID() — which is per-connection, so two concurrent
---  callers cannot read each other's number.
---
---  Not called outside a money procedure: the row lock must be released by the
---  same COMMIT that writes the row using the reference.
--- =============================================================================
 CREATE PROCEDURE sp_next_reference(
     IN  p_prefix VARCHAR(10),
     IN  p_pad    INT,
@@ -73,17 +25,6 @@ BEGIN
                        LPAD(LAST_INSERT_ID(), p_pad, '0'));
 END$$
 
-
--- =============================================================================
---  sp_deposit
---
---  Validation performed:
---    * amount must be strictly positive and within a sane single-txn ceiling
---    * account must exist
---    * account must be ACTIVE (a FROZEN, DORMANT or CLOSED account rejects
---      credits too — a frozen account is frozen in both directions)
---  Then: lock the row, update the balance, append exactly one ledger row.
--- =============================================================================
 CREATE PROCEDURE sp_deposit(
     IN  p_account_id  INT UNSIGNED,
     IN  p_amount      DECIMAL(15,2),
@@ -118,8 +59,6 @@ BEGIN
 
     START TRANSACTION;
 
-    -- FOR UPDATE: take an exclusive lock so a concurrent deposit/withdrawal on
-    -- the same account queues behind us instead of reading a stale balance.
     SELECT balance, status
       INTO v_balance, v_status
       FROM accounts
@@ -155,22 +94,6 @@ BEGIN
     COMMIT;
 END$$
 
-
--- =============================================================================
---  sp_withdraw
---
---  Everything sp_deposit validates, plus the two rules that make a withdrawal
---  different:
---    * the resulting balance must not fall below the ACCOUNT TYPE's minimum
---      balance (savings 1000, current 5000, salary 0) — a stricter rule than
---      the table's CHECK (balance >= 0), which remains as the backstop
---    * the day's withdrawals so far plus this one must not exceed the account
---      type's daily_withdrawal_limit
---
---  The daily-limit check reads the ledger for today only, which is an index
---  range scan on (account_id, txn_type, txn_date) — one of the composite
---  indexes in 02_indexes.sql exists precisely for this path.
--- =============================================================================
 CREATE PROCEDURE sp_withdraw(
     IN  p_account_id  INT UNSIGNED,
     IN  p_amount      DECIMAL(15,2),
@@ -220,10 +143,6 @@ BEGIN
                 MYSQL_ERRNO  = 5002;
     END IF;
 
-    -- Two different failures share errno 5004 but must not share a message.
-    -- "You do not have the money" and "you have it but the product requires a
-    -- floor balance" lead the customer to different actions, and a single
-    -- message for both is the kind of vagueness that generates support calls.
     IF p_amount > v_balance THEN
         SIGNAL SQLSTATE '45000'
             SET MESSAGE_TEXT = 'INSUFFICIENT_FUNDS: the account balance is lower than the requested amount',
@@ -242,7 +161,6 @@ BEGIN
      WHERE account_id = p_account_id
        AND txn_type   IN ('WITHDRAWAL', 'TRANSFER_OUT')
        AND status     = 'SUCCESS'
-       -- sargable: a half-open range on the indexed column, NOT DATE(txn_date)
        AND txn_date  >= CURDATE()
        AND txn_date   < CURDATE() + INTERVAL 1 DAY;
 
@@ -270,28 +188,6 @@ BEGIN
     COMMIT;
 END$$
 
-
--- =============================================================================
---  sp_transfer_funds  — the ACID centrepiece
---
---  Writes five rows: 1 transfers parent, 2 accounts updates, 2 transactions
---  legs. All inside one transaction, so the four ways this could go wrong are
---  all covered:
---
---    money leaves A but never arrives at B   -> impossible: same transaction
---    ledger says it happened, balance says no -> impossible: same transaction
---    two concurrent transfers overdraw A      -> impossible: SELECT … FOR UPDATE
---                                                serialises them on A's row
---    A→B and B→A deadlock each other          -> impossible: both lock the
---                                                LOWER account_id first, so
---                                                they queue instead of forming
---                                                a cycle
---
---  The lock-ordering rule is the part most people miss. Without it, transfer 1
---  holds A and waits for B while transfer 2 holds B and waits for A; InnoDB
---  detects the cycle and kills one with error 1213. Acquiring in a global,
---  agreed order (ascending account_id) makes a cycle impossible to form.
--- =============================================================================
 CREATE PROCEDURE sp_transfer_funds(
     IN  p_from_account_id INT UNSIGNED,
     IN  p_to_account_id   INT UNSIGNED,
@@ -333,7 +229,6 @@ BEGIN
 
     START TRANSACTION;
 
-    -- ---- deadlock-free lock acquisition: always the lower id first ----------
     IF p_from_account_id < p_to_account_id THEN
         SELECT a.balance, a.status, at.min_balance
           INTO v_from_balance, v_from_status, v_from_min
@@ -395,7 +290,6 @@ BEGIN
     SET p_from_balance = v_from_balance - p_amount;
     SET p_to_balance   = v_to_balance   + p_amount;
 
-    -- ---- 1. parent record ---------------------------------------------------
     CALL sp_next_reference('TRF', 7, p_transfer_ref);
 
     INSERT INTO transfers
@@ -407,11 +301,9 @@ BEGIN
 
     SET v_transfer_id = LAST_INSERT_ID();
 
-    -- ---- 2. move the money --------------------------------------------------
     UPDATE accounts SET balance = p_from_balance WHERE account_id = p_from_account_id;
     UPDATE accounts SET balance = p_to_balance   WHERE account_id = p_to_account_id;
 
-    -- ---- 3. both ledger legs ------------------------------------------------
     CALL sp_next_reference('TXN', 9, v_ref_out);
     INSERT INTO transactions
         (reference_no, account_id, txn_type, amount, balance_after,
@@ -432,7 +324,6 @@ BEGIN
          p_from_account_id, v_transfer_id, 'ONLINE', 'SUCCESS', p_description,
          p_employee_id);
 
-    -- ---- 4. only now is the transfer complete -------------------------------
     UPDATE transfers
        SET status = 'COMPLETED', completed_at = NOW()
      WHERE transfer_id = v_transfer_id;
@@ -440,15 +331,6 @@ BEGIN
     COMMIT;
 END$$
 
-
--- =============================================================================
---  sp_customer_account_summary
---
---  Returns two result sets: the customer's accounts, and a one-row roll-up.
---  Useful because the customer-detail page needs exactly this and nothing else,
---  and because it gives an interviewer something to CALL that is obviously not
---  a CRUD wrapper.
--- =============================================================================
 CREATE PROCEDURE sp_customer_account_summary(
     IN p_customer_id INT UNSIGNED
 )
@@ -463,7 +345,6 @@ BEGIN
             SET MESSAGE_TEXT = 'CUSTOMER_NOT_FOUND', MYSQL_ERRNO = 5008;
     END IF;
 
-    -- result set 1: one row per account
     SELECT
         account_id, account_number, account_type, account_type_name,
         current_balance, account_status, opened_date, branch_name
@@ -471,7 +352,6 @@ BEGIN
     WHERE customer_id = p_customer_id
     ORDER BY opened_date;
 
-    -- result set 2: the roll-up
     SELECT
         c.customer_id,
         c.customer_code,
@@ -489,14 +369,6 @@ BEGIN
              c.kyc_status, c.status;
 END$$
 
-
--- =============================================================================
---  sp_close_account
---
---  A closure is a state change with preconditions, not a DELETE. The ledger
---  rows stay; only the account's status changes. Refusing to close a non-empty
---  account is the rule that keeps vw_account_balance_check meaningful.
--- =============================================================================
 CREATE PROCEDURE sp_close_account(
     IN p_account_id  INT UNSIGNED,
     IN p_employee_id INT UNSIGNED

@@ -1,23 +1,6 @@
-# Bank Management System — Python 3.10+
-# Pinned to minor versions: reproducible installs without freezing security fixes.
-
 Flask==3.0.3
-mysql-connector-python==9.1.0   # official Oracle driver; pure Python, installs on Windows with no compiler
-python-dotenv==1.0.1            # loads .env so no credential is ever hard-coded
-bcrypt==4.2.1                   # employee password hashing
-Faker==33.1.0                   # realistic synthetic seed data (en_IN locale)
-
-# --- development / testing ---
+mysql-connector-python==9.1.0
+python-dotenv==1.0.1
+bcrypt==4.2.1
+Faker==33.1.0
 pytest==8.3.4
-pytest-cov==6.0.0
-tabulate==0.9.0                 # readable console output for scripts/run_analytics.py
-
-# --- Streamlit front end (streamlit_app.py) ---
-# Ranges rather than pins: the Flask pins above are reproducible because they
-# are the versions this project was built against, but the UI only needs the
-# APIs that have been stable for many releases (st.tabs, st.rerun,
-# column_config, st.cache_resource). Verified against streamlit 1.62,
-# altair 6.2 and pandas 3.0.
-streamlit>=1.36,<2.0
-altair>=5.0,<7.0            # declarative charts; ships with streamlit but pinned explicitly
-pandas>=2.0                 # display frames only -- money stays Decimal until it is rendered

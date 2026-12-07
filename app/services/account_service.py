@@ -1,5 +1,3 @@
-"""Account lifecycle: open, read, search, change status, close."""
-
 from __future__ import annotations
 
 import secrets
@@ -19,13 +17,6 @@ SORTABLE = {
 
 
 def _generate_account_number() -> str:
-    """12 digits, first digit non-zero, checked for collision.
-
-    secrets rather than random: account numbers are semi-public identifiers,
-    and a predictable sequence lets someone enumerate other people's accounts.
-    The UNIQUE constraint is still the thing that guarantees no duplicate; this
-    loop just avoids making the database reject the insert.
-    """
     for _ in range(20):
         number = str(secrets.randbelow(9 * 10**11) + 10**11)
         if not db.query_one("SELECT 1 FROM accounts WHERE account_number = %s",
@@ -118,9 +109,6 @@ def create(data: dict, employee=None) -> dict:
     if customer["status"] != "ACTIVE":
         raise BusinessRuleError("Cannot open an account for an inactive customer.")
     if customer["kyc_status"] != "VERIFIED":
-        # A real regulatory rule, and a good demonstration that not every
-        # constraint belongs in the schema: this one is policy, and policy
-        # changes far more often than structure.
         raise BusinessRuleError(
             "KYC must be VERIFIED before an account can be opened.")
 
@@ -148,9 +136,6 @@ def create(data: dict, employee=None) -> dict:
         (number, customer_id, branch_id, acct_type["account_type_id"]),
         actor=employee["employee_code"] if employee else None)
 
-    # The opening deposit goes through sp_deposit rather than being written
-    # into accounts.balance directly, so it appears in the ledger like any
-    # other credit and vw_account_balance_check still reconciles.
     if initial:
         from app.services import transaction_service
         transaction_service.deposit(account_id, initial, "BRANCH",
@@ -171,7 +156,6 @@ def set_status(account_id: int, status: str, employee=None) -> dict:
 
 
 def close(account_id: int, employee=None) -> dict:
-    """Delegates to sp_close_account, which refuses a non-zero balance."""
     db.call_proc("sp_close_account",
                  (v.as_int(account_id, "account_id"),
                   employee["employee_id"] if employee else None),

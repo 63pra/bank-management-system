@@ -1,5 +1,3 @@
-"""Deposits, withdrawals and transfers -- positive and negative cases."""
-
 from decimal import Decimal
 
 import pytest
@@ -8,9 +6,6 @@ from app.services import transaction_service as txn
 from app.utils.errors import BusinessRuleError, NotFoundError, ValidationError
 
 
-# =============================================================================
-#  Deposit
-# =============================================================================
 def test_deposit_increases_balance(make_customer, make_account, balance_of, employee):
     acct = make_account(make_customer(), 5000)
     result = txn.deposit(acct, 1500, "BRANCH", "test", employee)
@@ -54,17 +49,12 @@ def test_deposit_into_frozen_account_is_refused(make_customer, make_account, emp
 
 def test_deposit_precision_is_exact_over_many_small_amounts(
         make_customer, make_account, balance_of, employee):
-    """0.10 x 10 must be exactly 1.00. This is the test that fails if money is
-    ever stored as FLOAT/DOUBLE instead of DECIMAL."""
     acct = make_account(make_customer(), 1000)
     for _ in range(10):
         txn.deposit(acct, "0.10", "ONLINE", None, employee)
     assert balance_of(acct) == Decimal("1001.00")
 
 
-# =============================================================================
-#  Withdrawal
-# =============================================================================
 def test_withdrawal_decreases_balance(make_customer, make_account, balance_of, employee):
     acct = make_account(make_customer(), 5000)
     result = txn.withdraw(acct, 2000, "ATM", None, employee)
@@ -77,13 +67,11 @@ def test_withdrawal_beyond_balance_is_refused(make_customer, make_account,
     acct = make_account(make_customer(), 5000)
     with pytest.raises(BusinessRuleError, match="(?i)balance is lower"):
         txn.withdraw(acct, 99999, "ATM", None, employee)
-    assert balance_of(acct) == Decimal("5000.00")     # nothing moved
+    assert balance_of(acct) == Decimal("5000.00")
 
 
 def test_withdrawal_breaching_the_minimum_balance_is_refused(
         make_customer, make_account, balance_of, employee):
-    """SAVINGS requires 1000. Withdrawing 4500 from 5000 leaves 500 -- legal for
-    the CHECK (balance >= 0) but illegal for the product."""
     acct = make_account(make_customer(), 5000, type_code="SAVINGS")
     with pytest.raises(BusinessRuleError, match="(?i)minimum balance"):
         txn.withdraw(acct, 4500, "ATM", None, employee)
@@ -98,19 +86,16 @@ def test_withdrawal_down_to_exactly_the_minimum_is_allowed(
 
 
 def test_salary_account_may_be_emptied(make_customer, make_account, balance_of, employee):
-    """SALARY has a zero minimum, so the same withdrawal that fails on SAVINGS
-    must succeed here. Proves the rule comes from account_types, not a constant."""
     acct = make_account(make_customer(), 5000, type_code="SALARY")
     txn.withdraw(acct, 5000, "ATM", None, employee)
     assert balance_of(acct) == Decimal("0.00")
 
 
 def test_daily_withdrawal_limit_is_enforced(make_customer, make_account, employee):
-    """SAVINGS allows 50,000 a day."""
     acct = make_account(make_customer(), 200000, type_code="SALARY")
-    txn.withdraw(acct, 60000, "ATM", None, employee)      # SALARY allows 100k
+    txn.withdraw(acct, 60000, "ATM", None, employee)
     with pytest.raises(BusinessRuleError, match="(?i)daily"):
-        txn.withdraw(acct, 60000, "ATM", None, employee)  # cumulative 120k > 100k
+        txn.withdraw(acct, 60000, "ATM", None, employee)
 
 
 def test_withdrawal_from_unknown_account_is_404(employee):
@@ -118,9 +103,6 @@ def test_withdrawal_from_unknown_account_is_404(employee):
         txn.withdraw(99999999, 100, "ATM", None, employee)
 
 
-# =============================================================================
-#  Transfer -- the ACID cases
-# =============================================================================
 def test_transfer_moves_money_both_ways(make_customer, make_account, balance_of, employee):
     cust = make_customer()
     a = make_account(cust, 10000, type_code="SALARY")
@@ -161,10 +143,6 @@ def test_transfer_to_the_same_account_is_refused(make_customer, make_account, em
 
 def test_transfer_with_insufficient_funds_changes_nothing(
         make_customer, make_account, balance_of, employee):
-    """THE ROLLBACK TEST. The procedure has already inserted the `transfers`
-    parent row and debited the source before it can fail on the credit path, so
-    if the transaction were not atomic there would be an orphan PENDING row and
-    a debited account. Both are checked."""
     from app.database import db
     cust = make_customer()
     a = make_account(cust, 5000, type_code="SALARY")
@@ -179,8 +157,8 @@ def test_transfer_with_insufficient_funds_changes_nothing(
     with pytest.raises(BusinessRuleError):
         txn.transfer(a, b, 999999, None, employee)
 
-    assert balance_of(a) == Decimal("5000.00")        # source untouched
-    assert balance_of(b) == Decimal("1000.00")        # destination untouched
+    assert balance_of(a) == Decimal("5000.00")
+    assert balance_of(b) == Decimal("1000.00")
     assert db.query_one("SELECT COUNT(*) n FROM transfers")["n"] == transfers_before
     assert db.query_one(
         "SELECT COUNT(*) n FROM transfers WHERE status='PENDING'")["n"] == pending_before
@@ -209,7 +187,6 @@ def test_transfer_into_a_frozen_account_changes_nothing(
 
 
 def test_transfer_conserves_money(make_customer, make_account, balance_of, employee):
-    """Whatever else happens, the two balances must still sum to the same total."""
     cust = make_customer()
     a = make_account(cust, 8000, type_code="SALARY")
     b = make_account(cust, 3000, type_code="SALARY")
@@ -229,22 +206,17 @@ def test_transfer_rejects_bad_amounts(make_customer, make_account, employee, amo
         txn.transfer(a, b, amount, None, employee)
 
 
-# =============================================================================
-#  History
-# =============================================================================
 def test_history_filters_by_type(make_customer, make_account, employee):
     acct = make_account(make_customer(), 10000, type_code="SALARY")
     txn.deposit(acct, 500, "BRANCH", None, employee)
     txn.withdraw(acct, 200, "ATM", None, employee)
 
     deposits, total = txn.history(acct, txn_type="DEPOSIT")
-    assert total >= 2                                  # opening + the 500
+    assert total >= 2
     assert all(r["txn_type"] == "DEPOSIT" for r in deposits)
 
 
 def test_history_rejects_an_unknown_sort_column(make_customer, make_account):
-    """The allow-list in validators.safe_sort is the only thing standing between
-    a query parameter and a string-built ORDER BY."""
     acct = make_account(make_customer(), 1000)
     with pytest.raises(ValidationError):
         txn.history(acct, sort_by="amount; DROP TABLE transactions")

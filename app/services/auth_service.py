@@ -1,18 +1,3 @@
-"""Employee authentication.
-
-Three things worth pointing at in an interview:
-  1. bcrypt, not SHA-256. A general-purpose hash is designed to be fast, which
-     is exactly wrong for passwords -- it lets an attacker with the hash file
-     try billions of guesses per second. bcrypt is deliberately slow and its
-     cost factor can be raised as hardware improves.
-  2. The salt is per-password and stored inside the hash string, so two
-     employees with the same password get different hashes and one rainbow
-     table cannot cover both.
-  3. The failure path is constant-shaped: an unknown email still runs a bcrypt
-     comparison against a dummy hash, so response time does not reveal whether
-     an address exists.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -25,17 +10,11 @@ from app.utils.errors import AuthenticationError
 
 log = logging.getLogger(__name__)
 
-# A real bcrypt hash of a value nobody can supply. Comparing against this on the
-# unknown-email path costs the same as a real check, which is what defeats user
-# enumeration by timing.
 _DUMMY_HASH = ("$2b$12$C6UzMDM.H6dfI/f/IKcEe."
                "9YZ0nSl7HTGBEjLYtDLjWQGRfDgXqxu").encode()
 
 
 def hash_password(plain: str, rounds: int = 12) -> str:
-    """gensalt() is random every time -- unlike scripts/generate_seed.py, which
-    uses a deterministic salt purely so the seed file is reproducible. Never do
-    that for a real password."""
     return bcrypt.hashpw(plain.encode(), bcrypt.gensalt(rounds)).decode()
 
 
@@ -56,8 +35,6 @@ def authenticate(email: str, password: str) -> dict:
     stored = row["password_hash"].encode() if row else _DUMMY_HASH
     matched = bcrypt.checkpw(password.encode(), stored)
 
-    # One message for "no such user" and for "wrong password". Telling them
-    # apart hands an attacker a list of valid accounts.
     if not row or not matched:
         log.warning("Failed login attempt for %s", email)
         raise AuthenticationError("Incorrect email or password.")
@@ -68,7 +45,7 @@ def authenticate(email: str, password: str) -> dict:
     db.execute("UPDATE employees SET last_login_at = NOW() WHERE employee_id = %s",
                (row["employee_id"],))
 
-    row.pop("password_hash")          # never leaves this function
+    row.pop("password_hash")
     return row
 
 

@@ -1,14 +1,3 @@
-"""Test fixtures.
-
-Deliberately runs against a REAL MySQL database (`bank_db_test`), not mocks.
-Most of what this project claims is true is enforced by the database — CHECK
-constraints, foreign keys, triggers, transaction atomicity. A mocked connection
-would happily accept a negative balance, so a suite built on mocks would pass
-while proving nothing at all.
-
-The schema is rebuilt once per session and each test gets fresh rows.
-"""
-
 from __future__ import annotations
 
 import os
@@ -21,16 +10,16 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from dotenv import load_dotenv                                   # noqa: E402
+from dotenv import load_dotenv
 load_dotenv(ROOT / ".env")
 
 TEST_DB = os.getenv("DB_TEST_NAME", "bank_db_test")
-os.environ["DB_NAME"] = TEST_DB          # before app.config is imported
+os.environ["DB_NAME"] = TEST_DB
 
-from app import create_app                                       # noqa: E402
-from app.config import TestConfig                                # noqa: E402
-from app.database import db                                      # noqa: E402
-from app.services import auth_service                            # noqa: E402
+from app import create_app
+from app.config import TestConfig
+from app.database import db
+from app.services import auth_service
 
 
 def _mysql(sql: str) -> None:
@@ -49,12 +38,6 @@ def _mysql(sql: str) -> None:
 
 @pytest.fixture(scope="session", autouse=True)
 def database():
-    """Build bank_db_test from the same SQL files the real database uses.
-
-    Not a hand-maintained second copy of the schema: a drifted test schema
-    tests the wrong thing. The seed is deliberately NOT loaded -- these tests
-    create exactly the rows they need, so a failure points at one behaviour.
-    """
     for name in ("01_schema.sql", "02_indexes.sql", "03_views.sql",
                  "04_procedures.sql", "05_triggers.sql"):
         sql = (ROOT / "database" / name).read_text(encoding="utf-8")
@@ -69,8 +52,6 @@ def app(database):
 
 @pytest.fixture(scope="session")
 def _fixtures(app):
-    """One branch, one employee of each role. Created once; tests that need
-    isolated data create their own customers and accounts."""
     with app.app_context():
         db.execute(
             """INSERT INTO branches (branch_code, branch_name, ifsc_code,
@@ -116,7 +97,6 @@ def client(app):
     return app.test_client()
 
 
-# --- factories ---------------------------------------------------------------
 _counter = {"n": 0}
 
 
@@ -127,8 +107,6 @@ def _next() -> int:
 
 @pytest.fixture
 def make_customer(ctx, branch_id):
-    """Create a KYC-verified customer. Each call gets unique email/phone so the
-    UNIQUE constraints do not collide between tests."""
     def _make(verified: bool = True, status: str = "ACTIVE"):
         n = _next()
         cid = db.execute(
@@ -148,10 +126,6 @@ def make_customer(ctx, branch_id):
 
 @pytest.fixture
 def make_account(ctx, branch_id):
-    """Create an account with a starting balance written through the LEDGER
-    (sp_deposit), not straight into accounts.balance -- otherwise
-    vw_account_balance_check would report a discrepancy and the reconciliation
-    tests would be meaningless."""
     def _make(customer_id: int, balance: float = 0, type_code: str = "SAVINGS",
               status: str = "ACTIVE"):
         n = _next()
@@ -184,7 +158,6 @@ def balance_of(ctx):
 
 @pytest.fixture
 def logged_in(client, _fixtures):
-    """A test client with an ADMIN session."""
     client.post("/api/auth/login", json={"email": "admin@test.example.com",
                                          "password": "TestPass@123"})
     return client

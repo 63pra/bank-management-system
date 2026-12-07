@@ -1,11 +1,3 @@
-"""Input validation.
-
-These run BEFORE the database sees anything. The database has its own CHECK
-constraints for the same rules -- that duplication is deliberate (see
-docs/architecture.md §2): Python produces the readable error message, MySQL
-produces the guarantee. Neither is redundant.
-"""
-
 from __future__ import annotations
 
 import re
@@ -19,7 +11,7 @@ PHONE_RE = re.compile(r"^[0-9]{10}$")
 PINCODE_RE = re.compile(r"^[1-9][0-9]{5}$")
 IFSC_RE = re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$")
 
-MAX_TXN_AMOUNT = Decimal("10000000.00")     # 1 crore, matches sp_deposit's ceiling
+MAX_TXN_AMOUNT = Decimal("10000000.00")
 
 
 def require(data: dict, field: str) -> object:
@@ -29,13 +21,6 @@ def require(data: dict, field: str) -> object:
 
 
 def as_amount(value, field: str = "amount") -> Decimal:
-    """Parse money.
-
-    str(value) before Decimal() is not decoration: Decimal(0.1) built from a
-    float carries the float's binary error (0.1000000000000000055511151231...),
-    and rounding that to 2 places can land a paisa off. Going through the string
-    keeps it exact.
-    """
     try:
         amount = Decimal(str(value)).quantize(Decimal("0.01"))
     except (InvalidOperation, TypeError, ValueError):
@@ -101,13 +86,6 @@ def as_date(value, field: str) -> date:
 
 
 def as_dob(value, field: str = "date_of_birth") -> date:
-    """Full age rule lives here, not in a CHECK constraint.
-
-    MySQL rejects CHECK (date_of_birth <= CURDATE() - INTERVAL 18 YEAR) because
-    CHECK expressions must be deterministic and CURDATE() is not. The schema
-    therefore carries a fixed cut-off date as a backstop, and the real
-    "18 years old as of today" rule is enforced right here.
-    """
     dob = as_date(value, field)
     today = date.today()
     age = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
@@ -126,16 +104,6 @@ def as_choice(value, allowed: set[str], field: str) -> str:
     return value
 
 
-# =============================================================================
-#  Sort/order allow-list.
-#
-#  A column name cannot be a query parameter -- identifiers cannot be bound as
-#  placeholders, so a dynamic ORDER BY has to be string-built. The ONLY safe way
-#  to do that is to check the client's value against a hard-coded set and
-#  interpolate the *matched constant*, never the client's own string. This is
-#  the one place in the codebase where SQL is assembled from a variable, and it
-#  is why it is a single function rather than scattered.
-# =============================================================================
 def safe_sort(value: str | None, allowed: dict[str, str], default: str) -> str:
     if not value:
         return allowed[default]

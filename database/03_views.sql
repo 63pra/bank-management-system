@@ -1,31 +1,5 @@
--- =============================================================================
---  Bank Management System — Views
---  Run AFTER 01_schema.sql (order relative to 02_indexes.sql does not matter).
---
---  A view here is worth creating when it (a) removes a multi-table join that
---  several different callers would otherwise repeat and get subtly wrong, or
---  (b) gives a non-developer a sensible thing to SELECT from in Workbench.
---  A view that just renames one table is decoration, and there are none of those.
---
---  None of these views expose employees.password_hash. That is deliberate:
---  a view is also an access-control surface.
--- =============================================================================
-
 USE bank_db;
 
-
--- =============================================================================
--- 1. vw_customer_account_summary
---
---    Why: the accounts list page, the customer detail page, the account search
---    box and half the analytical queries all need the same four-table join
---    (accounts → customers → branches → account_types). Repeating it invites
---    someone to forget a join condition and produce a cartesian product.
---
---    Also the natural place to derive full_name, which is deliberately NOT
---    stored on customers (it would be a transitive dependency — see §5 of
---    docs/database_design.md).
--- =============================================================================
 CREATE OR REPLACE VIEW vw_customer_account_summary AS
 SELECT
     c.customer_id,
@@ -44,7 +18,6 @@ SELECT
     a.balance                                           AS current_balance,
     a.status                                            AS account_status,
     a.opened_date,
-    -- how far above the product's floor this account is sitting
     (a.balance - at.min_balance)                        AS balance_above_minimum,
     b.branch_id,
     b.branch_code,
@@ -56,20 +29,6 @@ JOIN customers      c  ON c.customer_id     = a.customer_id
 JOIN account_types  at ON at.account_type_id = a.account_type_id
 JOIN branches       b  ON b.branch_id       = a.branch_id;
 
-
--- =============================================================================
--- 2. vw_transaction_summary
---
---    Why: the transaction history screen and every statement/export needs
---    account number + customer name next to each ledger row, which is a
---    three-table join away from `transactions`. Doing it once here keeps the
---    ledger table itself narrow (no denormalised customer_name column — that
---    would be a two-hop transitive dependency).
---
---    `signed_amount` is the useful derived column: the ledger stores amount as
---    always-positive with direction in txn_type, so the sign has to be applied
---    somewhere. Doing it in the view means no caller can get it backwards.
--- =============================================================================
 CREATE OR REPLACE VIEW vw_transaction_summary AS
 SELECT
     t.transaction_id,
@@ -105,19 +64,6 @@ JOIN branches       b  ON b.branch_id   = a.branch_id
 LEFT JOIN accounts  ca ON ca.account_id = t.counterparty_account_id
 LEFT JOIN employees e  ON e.employee_id = t.performed_by_employee_id;
 
-
--- =============================================================================
--- 3. vw_branch_performance
---
---    Why: backs the Reports page and the "which branches have the highest total
---    deposits" business question.
---
---    Note the two DERIVED TABLES rather than a single join. Joining `accounts`
---    and `transactions` directly and then aggregating would multiply each
---    account's balance by its transaction count — the classic fan-out bug that
---    silently inflates SUM(). Aggregating each side separately first, then
---    joining on branch_id, is the correct pattern.
--- =============================================================================
 CREATE OR REPLACE VIEW vw_branch_performance AS
 SELECT
     b.branch_id,
@@ -159,16 +105,6 @@ LEFT JOIN (
         GROUP BY a.branch_id
      ) txn ON txn.branch_id = b.branch_id;
 
-
--- =============================================================================
--- 4. vw_daily_transaction_stats
---
---    Why: backs the dashboard trend chart and the monthly-volume queries, which
---    would otherwise each re-derive the same conditional aggregation.
---
---    Conditional aggregation (SUM(CASE WHEN ...)) rather than four separate
---    queries UNIONed: one pass over the index, four measures out.
--- =============================================================================
 CREATE OR REPLACE VIEW vw_daily_transaction_stats AS
 SELECT
     DATE(t.txn_date)                                                     AS txn_day,
@@ -186,17 +122,6 @@ FROM transactions t
 WHERE t.status = 'SUCCESS'
 GROUP BY DATE(t.txn_date);
 
-
--- =============================================================================
--- 5. vw_account_balance_check   — a reconciliation view, not a reporting one
---
---    Why: this is the integrity proof. For every account it recomputes the
---    balance from the ledger (credits − debits) and compares it against the
---    stored accounts.balance. Any row where `discrepancy <> 0` means a bug in a
---    stored procedure or a partial write survived — which should be impossible
---    given the transaction handling, and this view is how that claim is tested
---    rather than asserted. Phase 9 asserts it returns zero rows.
--- =============================================================================
 CREATE OR REPLACE VIEW vw_account_balance_check AS
 SELECT
     a.account_id,
@@ -216,7 +141,6 @@ LEFT JOIN (
         WHERE status = 'SUCCESS'
         GROUP BY account_id
      ) led ON led.account_id = a.account_id;
-
 
 SELECT 'Views created.' AS status, COUNT(*) AS view_count
 FROM information_schema.VIEWS

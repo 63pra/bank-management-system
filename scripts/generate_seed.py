@@ -1,29 +1,4 @@
 #!/usr/bin/env python3
-"""
-Generate database/06_seed.sql -- realistic, entirely fictional bank data.
-
-    python scripts/generate_seed.py
-    python scripts/generate_seed.py --customers 600 --transactions 50000
-
-REPRODUCIBILITY
-    Faker and Python's `random` are both seeded from SEED_RANDOM_SEED (default
-    42), and the bcrypt salts are derived deterministically from the employee
-    index. Running this twice produces a byte-identical file, so the dataset a
-    reviewer loads is the dataset the benchmarks were measured against.
-
-WHY A SIMULATION AND NOT RANDOM ROWS
-    The ledger has to be internally consistent: every transaction's
-    balance_after must equal the account's running balance at that instant, no
-    withdrawal may breach the product's minimum balance, and every transfer
-    must produce exactly two legs whose amounts cancel. So this script does not
-    generate rows -- it replays a two-year event stream over an in-memory book
-    of accounts, and writes out what happened. `vw_account_balance_check` is
-    expected to return zero discrepancies afterwards, and Phase 9 asserts it.
-
-DATA PROVENANCE
-    Names, addresses and phone numbers come from the Faker library's en_IN
-    locale corpora. No real customer data is used anywhere.
-"""
 
 from __future__ import annotations
 
@@ -55,12 +30,7 @@ except ImportError:
     pass
 
 
-# =============================================================================
-#  Fixed reference data -- branches are hand-written rather than Faker-generated
-#  so the IFSC codes follow the real format and the cities are real ones.
-# =============================================================================
 BRANCHES = [
-    # code,     name,                  ifsc,          city,        state,           pincode
     ("BLR001", "Bengaluru MG Road",    "BMSB0000001", "Bengaluru", "Karnataka",     "560001"),
     ("BLR002", "Bengaluru Whitefield", "BMSB0000002", "Bengaluru", "Karnataka",     "560066"),
     ("MUM001", "Mumbai Fort",          "BMSB0000003", "Mumbai",    "Maharashtra",   "400001"),
@@ -71,14 +41,12 @@ BRANCHES = [
     ("KOL001", "Kolkata Park Street",  "BMSB0000008", "Kolkata",   "West Bengal",   "700016"),
 ]
 
-# account_type_id -> (code, min_balance, daily_limit).  Must match the rows
-# inserted by 01_schema.sql -- the catalogue is schema, not seed.
 TYPES = {
     1: ("SAVINGS", Decimal("1000.00"), Decimal("50000.00")),
     2: ("CURRENT", Decimal("5000.00"), Decimal("200000.00")),
     3: ("SALARY",  Decimal("0.00"),    Decimal("100000.00")),
 }
-TYPE_WEIGHTS = [0.60, 0.15, 0.25]          # savings / current / salary
+TYPE_WEIGHTS = [0.60, 0.15, 0.25]
 
 CHANNELS = ["BRANCH", "ATM", "ONLINE", "UPI"]
 CHANNEL_WEIGHTS = [0.15, 0.30, 0.25, 0.30]
@@ -98,33 +66,15 @@ TRANSFER_DESCRIPTIONS = [
 
 DEMO_PASSWORD = "Password@123"
 
-# bcrypt's own base64 alphabet (NOT standard base64 -- it starts with "./").
 B64 = "./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
 
 def deterministic_salt(n: int) -> bytes:
-    """A valid, reproducible bcrypt salt for employee number `n`.
-
-    A bcrypt salt is `$2b$<cost>$` followed by exactly 22 characters encoding
-    128 bits. 22 x 6 = 132 bits, so the LAST character carries only 2 real bits
-    and must be one of '.', 'O', 'e', 'u' -- any other character makes bcrypt
-    raise "Invalid salt". Building the salt by hand without that rule is the
-    obvious-looking mistake, and it is why this helper exists.
-
-    Deterministic salts are correct HERE and nowhere else: this script's whole
-    purpose is byte-identical output on every machine. Real password creation
-    must use bcrypt.gensalt(), which is random -- see app/services/auth_service.py.
-    """
     body = "".join(B64[(n * 31 + i * 17) % 64] for i in range(21))
     return f"$2b$12${body}{'.Oeu'[n % 4]}".encode()
 
 
-# =============================================================================
-#  SQL emission helpers
-# =============================================================================
 def q(value) -> str:
-    """Quote a value for SQL. Never used on untrusted input -- this file is a
-    build artefact, not a runtime query path (runtime SQL is parameterised)."""
     if value is None:
         return "NULL"
     if isinstance(value, bool):
@@ -141,9 +91,6 @@ def q(value) -> str:
 
 def insert_batches(out, table: str, columns: list[str], rows: list[tuple],
                    batch: int = 500) -> None:
-    """Multi-row INSERTs. One statement per 500 rows: far fewer round trips and
-    far less redo logging than 50,000 single-row INSERTs, without building one
-    unparseable 50,000-row statement."""
     if not rows:
         return
     cols = ", ".join(columns)
@@ -155,9 +102,6 @@ def insert_batches(out, table: str, columns: list[str], rows: list[tuple],
     out.write("\n")
 
 
-# =============================================================================
-#  Generation
-# =============================================================================
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--customers", type=int,
@@ -176,13 +120,11 @@ def main() -> None:
     Faker.seed(args.seed)
 
     end_date = datetime.strptime(args.end_date, "%Y-%m-%d").date()
-    start_date = end_date - timedelta(days=730)          # 24 months
+    start_date = end_date - timedelta(days=730)
 
-    # ---------------------------------------------------------------- employees
     employee_rows = []
     emp_id = 0
     for b_index, branch in enumerate(BRANCHES, start=1):
-        # one manager + two tellers per branch, plus a single global admin
         for role, n in (("MANAGER", 1), ("TELLER", 2)):
             for _ in range(n):
                 emp_id += 1
@@ -202,7 +144,6 @@ def main() -> None:
     ))
     n_employees = len(employee_rows)
 
-    # ---------------------------------------------------------------- customers
     customer_rows = []
     used_emails, used_phones = set(), set()
     for cid in range(1, args.customers + 1):
@@ -221,9 +162,6 @@ def main() -> None:
         dob = fake.date_of_birth(minimum_age=21, maximum_age=72)
         branch = BRANCHES[rng.randrange(len(BRANCHES))]
 
-        # Customer acquisition is skewed towards recent months, which is what
-        # makes the monthly-acquisition chart look like a real growing bank
-        # rather than a flat line.
         created = start_date + timedelta(
             days=int(rng.triangular(0, 730, 620)),
             hours=rng.randrange(9, 19), minutes=rng.randrange(60),
@@ -253,22 +191,14 @@ def main() -> None:
             kyc, kyc_at, status, created,
         ))
 
-    # ---------------------------------------------------------------- accounts
-    # An account's opening date is on/after its customer's creation date.
-    accounts = []           # (account_id, customer_id, branch_id, type_id, opened_date)
+    accounts = []
     acct_id = 0
     for cid in range(1, args.customers + 1):
         cust_created = customer_rows[cid - 1][14].date()
         cust_status = customer_rows[cid - 1][13]
-        # most customers hold one account, some two, a few three
         roll = rng.random()
         n_accounts = 1 if roll < 0.68 else (2 if roll < 0.94 else 3)
 
-        # Weighted, not rng.sample(). sample() draws types uniformly WITHOUT
-        # replacement, which made every customer with 3 accounts hold one of
-        # each -- the product mix came out at exactly 33/33/33, which is an
-        # immediate tell that the data is synthetic. Drawing with TYPE_WEIGHTS
-        # and de-duplicating gives a realistic savings-heavy book.
         chosen_types: list[int] = []
         while len(chosen_types) < n_accounts:
             pick = rng.choices(list(TYPES), weights=TYPE_WEIGHTS, k=1)[0]
@@ -292,7 +222,6 @@ def main() -> None:
                           ("DORMANT" if cust_status == "INACTIVE" else "CLOSED"),
             })
 
-    # account numbers must be unique
     seen = set()
     for a in accounts:
         while a["number"] in seen:
@@ -300,12 +229,8 @@ def main() -> None:
         seen.add(a["number"])
 
     by_id = {a["id"]: a for a in accounts}
-    # only ACTIVE accounts transact
     tradeable = [a for a in accounts if a["status"] == "ACTIVE"]
 
-    # =========================================================================
-    #  Event simulation
-    # =========================================================================
     txn_rows, transfer_rows = [], []
     txn_seq, trf_seq = 0, 0
     transfer_id = 0
@@ -330,7 +255,6 @@ def main() -> None:
             when,
         ))
 
-    # --- 1. every account opens with a funding deposit -----------------------
     for a in accounts:
         if a["status"] == "CLOSED":
             continue
@@ -339,15 +263,12 @@ def main() -> None:
             hours=rng.randrange(10, 17), minutes=rng.randrange(60))
         emit_txn(a, when, "DEPOSIT", opening, "Account opening deposit", "BRANCH")
 
-    # --- 2. the two-year event stream ---------------------------------------
-    # Timestamps are drawn with a weekday bias and a salary-day bump on the 1st
-    # of each month, so the monthly-trend queries produce a chart with shape.
     remaining = max(0, args.transactions - len(txn_rows))
     events: list[datetime] = []
     while len(events) < remaining:
         day = start_date + timedelta(days=rng.randrange(0, 730))
         if day.weekday() >= 5 and rng.random() < 0.65:
-            continue                                   # weekends are quieter
+            continue
         if day.day <= 3 and rng.random() < 0.35:
             events.append(datetime.combine(day, datetime.min.time())
                           + timedelta(hours=rng.randrange(9, 21),
@@ -368,10 +289,9 @@ def main() -> None:
 
         roll = rng.random()
 
-        # ---- deposit -------------------------------------------------------
         if roll < 0.42:
             if when.day <= 3 and acct["type_id"] == 3 and rng.random() < 0.7:
-                amount = Decimal(rng.randrange(25000, 180000))     # salary credit
+                amount = Decimal(rng.randrange(25000, 180000))
                 desc = "Salary credit"
             else:
                 amount = Decimal(rng.randrange(500, 60000))
@@ -379,18 +299,16 @@ def main() -> None:
             emit_txn(acct, when, "DEPOSIT", amount.quantize(Decimal("0.01")), desc,
                      rng.choices(CHANNELS, CHANNEL_WEIGHTS)[0])
 
-        # ---- withdrawal ----------------------------------------------------
         elif roll < 0.80:
             headroom = acct["balance"] - min_bal
             if headroom <= Decimal("100"):
-                continue                                # nothing safe to withdraw
+                continue
             ceiling = min(headroom, daily_limit, Decimal("40000"))
             amount = Decimal(rng.randrange(100, max(101, int(ceiling))))
             emit_txn(acct, when, "WITHDRAWAL", amount.quantize(Decimal("0.01")),
                      rng.choice(WITHDRAWAL_DESCRIPTIONS),
                      rng.choices(CHANNELS, CHANNEL_WEIGHTS)[0])
 
-        # ---- transfer (two legs + a parent row) -----------------------------
         else:
             headroom = acct["balance"] - min_bal
             if headroom <= Decimal("500"):
@@ -412,7 +330,6 @@ def main() -> None:
             emit_txn(dest, when, "TRANSFER_IN", amount, desc, "ONLINE",
                      counterparty=acct["id"], transfer=transfer_id)
 
-    # --------------------------------------------------------------- beneficiaries
     beneficiary_rows = []
     seen_pairs = set()
     for _ in range(int(args.customers * 1.5)):
@@ -437,9 +354,6 @@ def main() -> None:
             linked, True,
         ))
 
-    # =========================================================================
-    #  Write the file
-    # =========================================================================
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with OUT.open("w", encoding="utf-8") as out:
         out.write(f"""-- =============================================================================

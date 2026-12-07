@@ -1,20 +1,4 @@
 #!/usr/bin/env python3
-"""
-Apply the SQL files in database/ to MySQL, in order.
-
-    python scripts/setup_db.py                 # schema + indexes + views + procs + triggers
-    python scripts/setup_db.py --with-seed     # ... and load database/06_seed.sql
-    python scripts/setup_db.py --no-indexes    # skip 02_indexes.sql (Phase 8 baseline)
-    python scripts/setup_db.py --test          # build bank_db_test instead of bank_db
-
-Credentials come from .env (see .env.example). Nothing is hard-coded.
-
-Why shell out to the `mysql` client instead of using mysql-connector-python?
-Because the SQL files contain DELIMITER directives, which are a *client*
-feature, not server syntax -- the connector would choke on them. Splitting
-routine bodies correctly in Python is a well-known source of subtle bugs, so
-the tool that already knows how to do it does it.
-"""
 
 from __future__ import annotations
 
@@ -29,8 +13,6 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parent.parent
 SQL_DIR = ROOT / "database"
 
-# Explicit order. Do not glob-and-sort: an accidentally named file would change
-# the order silently, and views depend on tables, procedures depend on views.
 FILES = [
     "01_schema.sql",
     "02_indexes.sql",
@@ -54,12 +36,8 @@ def load_config(test: bool) -> dict:
 
 
 def run_sql_file(path: Path, cfg: dict, target_db: str) -> None:
-    """Feed one .sql file to the mysql client."""
     sql = path.read_text(encoding="utf-8")
 
-    # 01_schema.sql hard-codes `bank_db`. When building the test database we
-    # rewrite those references rather than maintaining a second copy of the
-    # schema -- two copies drift, and a drifted test schema tests nothing.
     if target_db != "bank_db":
         sql = sql.replace("bank_db", target_db)
 
@@ -73,8 +51,6 @@ def run_sql_file(path: Path, cfg: dict, target_db: str) -> None:
     ]
     env = os.environ.copy()
     if cfg["password"]:
-        # Passed via the environment, never as --password=... on the command
-        # line, where it would be visible to every user in `ps aux`.
         env["MYSQL_PWD"] = cfg["password"]
 
     proc = subprocess.run(
@@ -97,7 +73,7 @@ def main() -> None:
     ap.add_argument("--with-seed", action="store_true",
                     help="also load database/06_seed.sql")
     ap.add_argument("--no-indexes", action="store_true",
-                    help="skip 02_indexes.sql -- the Phase 8 benchmark baseline")
+                    help="skip 02_indexes.sql")
     ap.add_argument("--test", action="store_true",
                     help="build the test database instead of the main one")
     args = ap.parse_args()

@@ -1,11 +1,3 @@
-"""Server-rendered page shells.
-
-Each page is a Jinja template that renders the layout and then calls the JSON
-API from the browser. Keeping data-fetching in the API rather than in these
-handlers means there is exactly one implementation of every query, and the API
-is exercised by real use rather than only by tests.
-"""
-
 from __future__ import annotations
 
 from flask import Blueprint, redirect, render_template, url_for
@@ -16,8 +8,6 @@ web = Blueprint("web", __name__)
 
 
 def _guard():
-    """Pages redirect to the login screen; the API returns 401. Same rule,
-    different affordance -- a browser wants a page, fetch() wants JSON."""
     return None if current_user() else redirect(url_for("web.login"))
 
 

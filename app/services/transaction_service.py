@@ -1,12 +1,3 @@
-"""Money movement.
-
-Every function here is a thin, deliberate wrapper over a stored procedure. That
-is the whole design: the validate-lock-update-append sequence lives in the
-database (database/04_procedures.sql), so it cannot be half-performed by any
-caller, including this one. What this layer adds is input validation with
-readable messages, and translation of the procedure's output into API shapes.
-"""
-
 from __future__ import annotations
 
 from decimal import Decimal
@@ -19,53 +10,30 @@ CHANNELS = {"BRANCH", "ATM", "ONLINE", "UPI"}
 TXN_TYPES = {"DEPOSIT", "WITHDRAWAL", "TRANSFER_IN", "TRANSFER_OUT"}
 
 
-def deposit(account_id: int, amount, channel: str = "BRANCH",
-            description: str | None = None, employee=None) -> dict:
+def _cash_txn(proc, txn_type, account_id, amount, channel, description, employee):
     account_id = v.as_int(account_id, "account_id")
     amount = v.as_amount(amount)
     channel = v.as_choice(channel or "BRANCH", CHANNELS, "channel")
+    emp_id = employee["employee_id"] if employee else None
 
     out, _ = db.call_proc(
-        "sp_deposit",
-        (account_id, amount, channel, description,
-         employee["employee_id"] if employee else None, "", Decimal("0")),
+        proc, (account_id, amount, channel, description, emp_id, "", Decimal("0")),
         actor=employee["employee_code"] if employee else None,
     )
-    return {
-        "reference_no": out[5],
-        "account_id": account_id,
-        "txn_type": "DEPOSIT",
-        "amount": amount,
-        "balance_after": out[6],
-    }
+    return {"reference_no": out[5], "account_id": account_id, "txn_type": txn_type,
+            "amount": amount, "balance_after": out[6]}
 
 
-def withdraw(account_id: int, amount, channel: str = "BRANCH",
-             description: str | None = None, employee=None) -> dict:
-    account_id = v.as_int(account_id, "account_id")
-    amount = v.as_amount(amount)
-    channel = v.as_choice(channel or "BRANCH", CHANNELS, "channel")
+def deposit(account_id, amount, channel="BRANCH", description=None, employee=None):
+    return _cash_txn("sp_deposit", "DEPOSIT", account_id, amount, channel, description, employee)
 
-    out, _ = db.call_proc(
-        "sp_withdraw",
-        (account_id, amount, channel, description,
-         employee["employee_id"] if employee else None, "", Decimal("0")),
-        actor=employee["employee_code"] if employee else None,
-    )
-    return {
-        "reference_no": out[5],
-        "account_id": account_id,
-        "txn_type": "WITHDRAWAL",
-        "amount": amount,
-        "balance_after": out[6],
-    }
+
+def withdraw(account_id, amount, channel="BRANCH", description=None, employee=None):
+    return _cash_txn("sp_withdraw", "WITHDRAWAL", account_id, amount, channel, description, employee)
 
 
 def transfer(from_account_id: int, to_account_id: int, amount,
              description: str | None = None, employee=None) -> dict:
-    """Atomic transfer. See docs/architecture.md §4 for why nothing partial can
-    survive: five writes, one InnoDB transaction, an EXIT HANDLER that rolls
-    back on any error, row locks taken in ascending account_id order."""
     from_account_id = v.as_int(from_account_id, "from_account_id")
     to_account_id = v.as_int(to_account_id, "to_account_id")
     amount = v.as_amount(amount)
@@ -91,9 +59,6 @@ def transfer(from_account_id: int, to_account_id: int, amount,
     }
 
 
-# =============================================================================
-#  History
-# =============================================================================
 SORTABLE = {
     "date": "t.txn_date",
     "amount": "t.amount",
@@ -105,14 +70,6 @@ SORTABLE = {
 def history(account_id: int, *, txn_type=None, date_from=None, date_to=None,
             reference_no=None, sort_by="date", direction="desc",
             limit=25, offset=0) -> tuple[list[dict], int]:
-    """Filtered, sorted, paginated statement for one account.
-
-    Note the date handling: `date_to` is turned into a half-open upper bound
-    (< date_to + 1 day) instead of DATE(txn_date) <= date_to. Wrapping the
-    column in DATE() would make the predicate non-sargable and throw away
-    idx_txn_account_date entirely -- see docs/performance_analysis.md, where
-    exactly that rewrite is measured.
-    """
     account_id = v.as_int(account_id, "account_id")
     if not db.query_one("SELECT 1 FROM accounts WHERE account_id = %s", (account_id,)):
         raise NotFoundError("Account not found.")
@@ -138,8 +95,6 @@ def history(account_id: int, *, txn_type=None, date_from=None, date_to=None,
     total = db.query_one(
         f"SELECT COUNT(*) AS n FROM transactions t WHERE {clause}", params)["n"]
 
-    # safe_sort maps the client's word to a hard-coded column name; the client's
-    # own string is never interpolated. See app/utils/validators.py.
     order = v.safe_sort(sort_by, SORTABLE, "date")
     dirn = v.safe_direction(direction)
 

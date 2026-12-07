@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Entry point:  python run.py"""
 import os
 
 from app import create_app
