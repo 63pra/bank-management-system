@@ -32,8 +32,6 @@ and triggers) so that the balance can't go wrong even if someone runs SQL direct
 Main tables: `branches`, `account_types`, `customers`, `employees`, `accounts`,
 `transactions`, `transfers`, `beneficiaries`, `audit_logs`.
 
-![ER Diagram](docs/er_diagram_core.svg)
-
 SQL files are in the `database/` folder:
 
 - `01_schema.sql` - tables and constraints
@@ -93,12 +91,6 @@ scripts/       setup and seed data scripts
 static/        css, js
 tests/
 ```
-
-## Screenshots
-
-| Customers | Transactions | Reports |
-|---|---|---|
-| ![](docs/screenshots/03_customers.png) | ![](docs/screenshots/05_transactions.png) | ![](docs/screenshots/06_reports.png) |
 
 ## What I learned
 
