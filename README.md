@@ -39,7 +39,7 @@ Deposit, withdraw and transfer run inside a MySQL transaction. The account row i
 with `SELECT ... FOR UPDATE`, so if two withdrawals happen at the same time the balance
 can't go wrong. If anything fails, the transaction is rolled back. For transfers both
 accounts are locked in the same order (sorted by account number) to avoid a deadlock.
-Deposit, withdraw and transfer all use the same `run_transaction()` function.
+Deposit, withdraw and transfer all use the same `move_money()` function.
 
 ## Files
 
